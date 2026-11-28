@@ -273,9 +273,10 @@ class InstBranchRepository {
       throw ArgumentError(Loc.t('Set up Cloud Sync and Branch Code first (Settings > Cloud Sync Setup).',
           'پہلے کلاؤڈ سنک اور برانچ کوڈ لگائیں (Settings > Cloud Sync Setup)۔'));
     }
+    // BranchSharing SyncBackend ka subtype nahi — promotion nahi hoti, is liye pattern se.
     final b = SyncRepository.backend;
-    if (b is! BranchSharing) throw ArgumentError(Loc.t('Cloud sync is not ready.', 'کلاؤڈ سنک تیار نہیں۔'));
-    return b;
+    if (b case final BranchSharing api) return api;
+    throw ArgumentError(Loc.t('Cloud sync is not ready.', 'کلاؤڈ سنک تیار نہیں۔'));
   }
 
   /// Permission denied ka saaf paighaam (owner / rules).
