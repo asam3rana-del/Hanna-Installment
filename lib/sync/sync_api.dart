@@ -30,7 +30,7 @@ import 'sync_types.dart';
 /// STATUS: HEADER + PUSH + PULL + APPLY (hissa 1 + 2, sab 20 collections) + branch cleanup
 /// (count/delete) — `SyncApi.kt` mukammal. Wiring `installSyncWiring()` (settings_sync.dart) se main() mein
 /// hoti hai: `SyncRepository.backend = SyncApi.instance`, `afterApply = mergeOwnDuplicateExpenses`.
-class SyncApi implements SyncBackend, SyncHeartbeat {
+class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
   SyncApi._();
   static final SyncApi instance = SyncApi._();
 
@@ -84,6 +84,60 @@ class SyncApi implements SyncBackend, SyncHeartbeat {
       'branchId': branch,
       'at': DateTime.now().millisecondsSinceEpoch,
       'n': DateTime.now().microsecondsSinceEpoch % 1000000007,
+    });
+  }
+
+  // ---------------------------------------------------------------- BRANCHES ([BranchSharing])
+
+  Future<FirebaseFirestore> _fsOrThrow() async {
+    final fs = await firestoreFor();
+    if (fs == null) throw StateError(connectIssue.isEmpty ? 'Cloud sync is not set up on this device.' : connectIssue);
+    return fs;
+  }
+
+  static Map<String, Object?> _plain(Map<String, dynamic> m) => {
+        for (final e in m.entries) e.key: e.value is Timestamp ? (e.value as Timestamp).millisecondsSinceEpoch : e.value,
+      };
+
+  @override
+  Future<void> writeBranchSummary(Map<String, Object?> data) async {
+    final fs = await _fsOrThrow();
+    final branch = BranchConfigStore.current;
+    await fs.collection(branchSummaryCollection).doc(branch).set({...data, 'branchId': branch});
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> readBranchSummaries() async {
+    final fs = await _fsOrThrow();
+    final q = await fs.collection(branchSummaryCollection).get(const GetOptions(source: Source.server));
+    return [for (final d in q.docs) {..._plain(d.data()), 'id': d.id}];
+  }
+
+  @override
+  Future<void> createTransfer(String id, Map<String, Object?> data) async {
+    final fs = await _fsOrThrow();
+    await fs.collection(stockTransferCollection).doc(id).set(data);
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> transfersWhere(String field, String branch) async {
+    final fs = await _fsOrThrow();
+    final q = await fs
+        .collection(stockTransferCollection)
+        .where(field, isEqualTo: branch)
+        .get(const GetOptions(source: Source.server));
+    return [for (final d in q.docs) {..._plain(d.data()), 'id': d.id}];
+  }
+
+  @override
+  Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra) async {
+    final fs = await _fsOrThrow();
+    final ref = fs.collection(stockTransferCollection).doc(id);
+    return fs.runTransaction<bool>((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists || (snap.data() ?? const {})['status'] != 'sent') return false;
+      tx.update(ref, {...extra, 'status': to});
+      return true;
     });
   }
 

@@ -58,3 +58,23 @@ dete) — Firebase console se banane hain. Agar ye na ho to sync "permission-den
 - [ ] Dono devices par stock ka number ek jaisa
 - [ ] Naya device jis ka `branch_members` document nahi — sync mein permission-denied aaye (ye sahi hai)
 - [ ] Access rules (Manage Users → Access) badlen → dusre device par sync ke baad nazar aayen
+
+## Kai branches: maalik ka dashboard + stock transfer (v53)
+
+**Pehle:** repo wali `firebase/firestore.rules` dobara publish karein (is mein `branch_summary` aur `stock_transfers`
+naye hain). Purani rules par yeh dono features "permission denied" denge, baqi sync theek chalta rahega.
+
+### Maalik ka dashboard (Mazeed → Sab Branches)
+- Har branch sync ke baad apna chhota khulasa (`branch_summary/{branchCode}`) bhejti hai — har 10 min mein zyada se zyada ek dafa.
+  Sirf ankde: lena hai, late, jari plan, aaj / mahine ki wasooli, munafa, stock, supplier ko dena, customers ki ginti.
+- Jis device par maalik dashboard dekhe, Firebase console → `branch_members/{us device ki ID}` mein field
+  **`owner`** (type **boolean**) = **true** lagayein. String "true" nahi chalega.
+- Owner bhi doosri branch ka asal data (customers, qisten) nahi dekh sakta — sirf khulasa.
+
+### Stock transfer (Mazeed → Stock Transfer)
+- Bhejne wali branch: "Stock bhejein" → lene wali branch ka **code** → pieces chunein → Send. Pieces foran is branch
+  ke stock se nikal kar "Dusri branch" ho jate hain.
+- Lene wali branch: "Aane wale" mein transfer → **Receive** → pieces apne stock mein (category na ho to khud ban jati hai).
+- Jab tak receive na ho, bhejne wali branch **Cancel** kar sakti hai (pieces wapas stock mein).
+- Sirf admin / manager. Internet zaroori (transfer seedha cloud par banta hai).
+- Agar wahi IMEI lene wali branch mein pehle se kisi piece par ho to receive pehle hi ruk jata hai.

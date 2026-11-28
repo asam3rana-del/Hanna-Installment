@@ -193,6 +193,47 @@ service cloud.firestore {
                      && isMyBranch(resource.data.branchId) && !isCashier();
     }
 
+    // ---------------------------------------------------------------- branches ke darmiyan (v53)
+    // Maalik (owner): us device ke branch_members/{uid} mein `owner: true` (bool, Firebase console se). Sirf
+    // branches ka KHULASA (branch_summary) parh sakta hai — doosri branch ka asal data (customers, qisten) nahi.
+    function isMember() {
+      return isSignedIn() && exists(/databases/$(database)/documents/branch_members/$(request.auth.uid));
+    }
+    function isOwner() {
+      return isMember()
+          && get(/databases/$(database)/documents/branch_members/$(request.auth.uid)).data.get('owner', false) == true;
+    }
+    function validTransferCreate() {
+      let d = request.resource.data;
+      return d.fromBranch is string && d.toBranch is string
+          && d.toBranch.size() >= 2 && d.toBranch.size() <= 50
+          && d.toBranch != d.fromBranch
+          && d.status == 'sent'
+          && d.items is list && d.items.size() > 0 && d.items.size() <= 50;
+    }
+
+    // Branch ka khulasa (lib/installment/inst_branches.dart): har branch apna ek document likhti hai; maalik sab parhta.
+    match /branch_summary/{bid} {
+      allow read: if isMyBranch(bid) || isOwner();
+      allow write: if isMyBranch(bid)
+                   && request.resource.data.branchId == bid
+                   && request.resource.data.size() <= 40;
+    }
+
+    // Stock transfer: bhejne wali branch banati hai (status 'sent'); lene wali 'received', bhejne wali 'cancelled'
+    // karti hai — sirf ek dafa, sirf status ke fields. Saman ki list kabhi nahi badalti, delete nahi.
+    match /stock_transfers/{tid} {
+      allow read: if (resource == null && isMember())
+                  || isMyBranch(resource.data.fromBranch) || isMyBranch(resource.data.toBranch) || isOwner();
+      allow create: if isMyBranch(request.resource.data.fromBranch) && validTransferCreate() && !isCashier();
+      allow update: if resource.data.status == 'sent'
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'doneAt', 'doneBy', 'updatedAt'])
+                    && ((request.resource.data.status == 'received' && isMyBranch(resource.data.toBranch))
+                        || (request.resource.data.status == 'cancelled' && isMyBranch(resource.data.fromBranch))) && !isCashier();
+      allow delete: if false;
+    }
+
+
     // Sync heartbeat (firestore.rules jaisa): har branch ka ek chhota marker; har role ki device parh / badal sake
     // (cashier bhi push karta hai), sirf apni branch ka, sirf yahi teen fields.
     match /branch_sync/{bid} {

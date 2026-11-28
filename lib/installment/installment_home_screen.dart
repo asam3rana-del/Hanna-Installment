@@ -19,6 +19,7 @@ import 'inst_collection_screens.dart';
 import 'inst_customers_screen.dart';
 import 'inst_items_screen.dart';
 import 'inst_plan_repository.dart';
+import 'inst_branches.dart';
 import 'inst_plan_qr.dart';
 import 'inst_plans_screen.dart';
 import 'inst_purchase_repository.dart';
@@ -532,6 +533,12 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
           () => _push(const InstCategoriesScreen())),
       _Tile(Icons.storefront_outlined, Loc.t('Shop tools', 'دکان کے ٹولز'), Loc.t('Cash, expenses, staff, rent, bills', 'کیش، خرچے، اسٹاف، کرایہ، بل'), p.orange,
           () => _push(const InstShopToolsScreen())),
+      if (mgr)
+        _Tile(Icons.swap_horiz, Loc.t('Stock Transfer', 'اسٹاک ٹرانسفر'), Loc.t('Send / receive between branches', 'برانچوں میں بھیجیں / وصول'), p.purple,
+            () => _push(const InstTransfersScreen())),
+      if (mgr)
+        _Tile(Icons.hub_outlined, Loc.t('All Branches', 'سب برانچیں'), Loc.t('Owner dashboard', 'مالک کا ڈیش بورڈ'), p.navy,
+            () => _push(const InstBranchesScreen())),
     ];
     final tiles = <_Tile>[
       tNew,

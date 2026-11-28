@@ -22,7 +22,7 @@ import 'sync_types.dart';
 /// `pushedAt` se der wali entries.
 ///
 /// FARQ: secure staff mode (callable functions) PC par nahi — Hanna Installment mein waise bhi band hai.
-class RestSyncApi implements SyncBackend, SyncHeartbeat {
+class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
   RestSyncApi._();
   static final RestSyncApi instance = RestSyncApi._();
 
@@ -288,6 +288,53 @@ class RestSyncApi implements SyncBackend, SyncHeartbeat {
         'n': DateTime.now().microsecondsSinceEpoch % 1000000007,
       }),
     ]);
+  }
+
+  // ---------------------------------------------------------------- BRANCHES ([BranchSharing])
+
+  Future<void> _readyOrThrow() async {
+    if (!await _ready()) throw StateError(connectIssue.isEmpty ? 'Cloud sync is not set up on this PC.' : connectIssue);
+  }
+
+  @override
+  Future<void> writeBranchSummary(Map<String, Object?> data) async {
+    await _readyOrThrow();
+    final branch = BranchConfigStore.current;
+    final project = await _fs.projectId();
+    await _fs.commit([_fs.updateWrite(project, branchSummaryCollection, branch, {...data, 'branchId': branch})]);
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> readBranchSummaries() async {
+    await _readyOrThrow();
+    final docs = await _fs.query(branchSummaryCollection, const []);
+    return [for (final d in docs) {...?d.data(), 'id': d.id}];
+  }
+
+  @override
+  Future<void> createTransfer(String id, Map<String, Object?> data) async {
+    await _readyOrThrow();
+    final project = await _fs.projectId();
+    await _fs.commit([_fs.updateWrite(project, stockTransferCollection, id, data)]);
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> transfersWhere(String field, String branch) async {
+    await _readyOrThrow();
+    final docs = await _fs.query(stockTransferCollection, [RestFilter(field, 'EQUAL', branch)]);
+    return [for (final d in docs) {...?d.data(), 'id': d.id}];
+  }
+
+  @override
+  Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra) async {
+    await _readyOrThrow();
+    return _fs.runTransaction<bool>((tx) async {
+      final d = await tx.get(stockTransferCollection, id);
+      if (!d.exists || d.data()?['status'] != 'sent') return false;
+      final fields = {...extra, 'status': to};
+      tx.set(stockTransferCollection, id, fields, mergeFields: fields.keys.toList());
+      return true;
+    });
   }
 
   // ---------------------------------------------------------------- PULL

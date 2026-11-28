@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import '../db/app_database.dart';
 import '../db/maintenance_sync.dart';
 import '../db/party_repository.dart';
+import '../installment/inst_branches.dart';
 import '../utils/loc.dart';
 import 'branch_config_store.dart';
 import 'cloud_config_store.dart';
@@ -395,4 +396,6 @@ void installSyncWiring() {
     await SyncQueueHelper.mergeOwnDuplicateExpenses(db);
   };
   SyncQueueHelper.onQueued = () => SyncWorker.instance.triggerNow();
+  // Branch ka khulasa (maalik ka dashboard) — har 10 min mein zyada se zyada ek dafa.
+  SyncRepository.afterSync = () => InstBranchRepository.instance.publishSummary();
 }

@@ -1,0 +1,290 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:hanna_installment/db/app_database.dart';
+import 'package:hanna_installment/installment/inst_branches.dart';
+import 'package:hanna_installment/installment/inst_models.dart';
+import 'package:hanna_installment/installment/inst_repository.dart';
+import 'package:hanna_installment/license/license_core.dart';
+import 'package:hanna_installment/license/license_service.dart';
+import 'package:hanna_installment/models/misc_entities.dart';
+import 'package:hanna_installment/services/session.dart';
+import 'package:hanna_installment/sync/branch_config_store.dart';
+import 'package:hanna_installment/sync/cloud_config_store.dart';
+import 'package:hanna_installment/sync/settings_sync.dart';
+import 'package:hanna_installment/sync/sync_repository.dart';
+import 'package:hanna_installment/sync/sync_types.dart';
+
+/// Cloud ki jagah: transfers / khulase yaad mein (Firestore rules ki tarah 'sent' sirf ek dafa badalta).
+class FakeCloud implements SyncBackend, BranchSharing {
+  final transfers = <String, Map<String, Object?>>{};
+  final summaries = <String, Map<String, Object?>>{};
+
+  @override
+  Future<bool> push(SyncQueueEntry entry) async => true;
+  @override
+  Future<PullResult> pull(int since) async => PullResult(serverTime: 1);
+  @override
+  Future<void> applyServerChanges(Database db, PullResult changes) async {}
+  @override
+  bool isPermissionDenied(Object e) => false;
+  @override
+  String permissionDeniedMessage() => 'denied';
+
+  @override
+  Future<void> writeBranchSummary(Map<String, Object?> data) async {
+    summaries[BranchConfigStore.current] = {...data, 'branchId': BranchConfigStore.current};
+  }
+  @override
+  Future<List<Map<String, Object?>>> readBranchSummaries() async => summaries.values.toList();
+  @override
+  Future<void> createTransfer(String id, Map<String, Object?> data) async {
+    transfers[id] = data;
+  }
+  @override
+  Future<List<Map<String, Object?>>> transfersWhere(String field, String branch) async =>
+      [for (final e in transfers.entries) if (e.value[field] == branch) {...e.value, 'id': e.key}];
+  @override
+  Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra) async {
+    final t = transfers[id];
+    if (t == null || t['status'] != 'sent') return false;
+    transfers[id] = {...t, ...extra, 'status': to};
+    return true;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
+  // ------------------------------------------------------------------ pure
+
+  group('pure', () {
+    test('branch code ki jaanch', () {
+      expect(checkTransferTarget('b1', 'b2'), isNull);
+      expect(checkTransferTarget('b1', ' b2 '), isNull);
+      expect(checkTransferTarget('b1', 'b1'), isNotNull);
+      expect(checkTransferTarget('b1', 'a b'), isNotNull);
+      expect(checkTransferTarget('b1', ''), isNotNull);
+    });
+
+    test('piece transfer mein jaa kar wapas wahi (IMEI, qeemat)', () {
+      const it = InstItem(
+          categoryId: 3,
+          brand: 'Samsung',
+          model: 'A15',
+          color: 'Black',
+          idValues: {'IMEI 1': '356789012345678'},
+          costPrice: 30000,
+          cashPrice: 36000,
+          instPrice: 42000,
+          warrantyMonths: 12,
+          note: 'purana note');
+      final m = transferItemOf(it, categoryName: 'Mobile', idFields: const ['IMEI 1', 'IMEI 2']);
+      final back = itemFromTransfer(m, categoryId: 9, note: noteWithTransfer('', 't1', '← b1'), now: 5);
+      expect(back.categoryId, 9);
+      expect(back.title, 'Samsung A15');
+      expect(back.idValues, {'IMEI 1': '356789012345678'});
+      expect(back.costPrice, 30000);
+      expect(back.instPrice, 42000);
+      expect(back.status, itemInStock);
+      expect(back.note, contains(transferMarker('t1')));
+      expect(m.containsKey('note'), isFalse, reason: 'bhejne wali branch ka andarooni note nahi jata');
+    });
+
+    test('BranchTransfer.fromMap + khulason ka jor', () {
+      final t = BranchTransfer.fromMap({
+        'id': 'x',
+        'fromBranch': 'b1',
+        'toBranch': 'b2',
+        'status': 'sent',
+        'items': [
+          {'model': 'A', 'costPrice': 100},
+          {'model': 'B', 'costPrice': 50.5},
+        ],
+      });
+      expect(t.pending, isTrue);
+      expect(t.costTotal, 150.5);
+      final all = combineSummaries([
+        const BranchSummary(branchId: 'b1', at: 100, receivable: 1000, collectedToday: 50, activePlans: 2),
+        const BranchSummary(branchId: 'b2', at: 10, receivable: 500, collectedToday: 70, activePlans: 1),
+      ], todayStart: 50);
+      expect(all.receivable, 1500);
+      expect(all.activePlans, 3);
+      expect(all.collectedToday, 50, reason: 'kal ka khulasa aaj ki wasooli mein nahi');
+      expect(BranchSummary.fromMap(const BranchSummary(branchId: 'b1', receivable: 5).toMap()).receivable, 5);
+    });
+  });
+
+  // ------------------------------------------------------------------ asal DB + fake cloud
+
+  group('transfer (DB)', () {
+    late Directory tempDir;
+    late FakeCloud cloud;
+    late int catId;
+    final repo = InstBranchRepository.instance;
+
+    Future<int> newItem(String model, String imei) async {
+      final db = await AppDatabase.instance.database;
+      return db.insert('inst_items', {
+        'categoryId': catId,
+        'brand': 'Samsung',
+        'model': model,
+        'idValues': '{"IMEI 1":"$imei"}',
+        'costPrice': 30000.0,
+        'cashPrice': 36000.0,
+        'status': itemInStock,
+      });
+    }
+
+    Future<InstItem> item(int id) async {
+      final db = await AppDatabase.instance.database;
+      return InstItem.fromMap((await db.query('inst_items', where: 'id = ?', whereArgs: [id])).first);
+    }
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      tempDir = await Directory.systemTemp.createTemp('ah_branches_');
+      await AppDatabase.instance.close();
+      await databaseFactory.setDatabasesPath(tempDir.path);
+      final db = await AppDatabase.instance.database;
+      Session.username = 'branch-tester';
+      Session.role = 'admin';
+      LicenseService.instance.status.value = LicenseStatus.active;
+      await BranchConfigStore.set('b1');
+      SettingsSync.cloudConfigured = () async => true;
+      cloud = FakeCloud();
+      SyncRepository.backend = cloud;
+      catId = await db.insert('inst_categories', {'name': 'Mobile', 'idFields': '["IMEI 1"]'});
+    });
+
+    tearDown(() async {
+      await AppDatabase.instance.close();
+      SyncRepository.backend = null;
+      SettingsSync.cloudConfigured = CloudConfigStore.cloudReady;
+      await BranchConfigStore.clear();
+      Session.username = null;
+      Session.role = 'cashier';
+      LicenseService.instance.status.value = null;
+      await tempDir.delete(recursive: true);
+    });
+
+    test('bhejna: cloud par transfer, yahan pieces "transferred" (stock se bahar)', () async {
+      final a = await newItem('A15', '356789012345678');
+      final id = await repo.send(items: [await item(a)], toBranch: 'b2', note: 'jaldi');
+      final t = cloud.transfers[id]!;
+      expect(t['fromBranch'], 'b1');
+      expect(t['toBranch'], 'b2');
+      expect(t['status'], 'sent');
+      expect((t['items'] as List).length, 1);
+      expect(((t['items'] as List).first as Map)['categoryName'], 'Mobile');
+      final after = await item(a);
+      expect(after.status, itemTransferred);
+      expect(after.note, contains(transferMarker(id)));
+      expect((await InstRepository.instance.homeStats()).itemsInStock, 0);
+    });
+
+    test('bhejna rad: apni branch, cashier, stock se bahar piece', () async {
+      final a = await newItem('A15', '356789012345678');
+      await expectLater(repo.send(items: [await item(a)], toBranch: 'b1'), throwsArgumentError);
+      Session.role = 'cashier';
+      await expectLater(repo.send(items: [await item(a)], toBranch: 'b2'), throwsArgumentError);
+      Session.role = 'admin';
+      final db = await AppDatabase.instance.database;
+      await db.update('inst_items', {'status': itemSold}, where: 'id = ?', whereArgs: [a]);
+      await expectLater(repo.send(items: [await item(a)], toBranch: 'b2'), throwsArgumentError);
+      expect(cloud.transfers, isEmpty);
+    });
+
+    test('pending cancel: pieces wapas stock mein, cloud par cancelled', () async {
+      final a = await newItem('A15', '356789012345678');
+      final id = await repo.send(items: [await item(a)], toBranch: 'b2');
+      final t = BranchTransfer.fromMap({...cloud.transfers[id]!, 'id': id});
+      expect(await repo.cancel(t), 1);
+      expect((await item(a)).status, itemInStock);
+      expect(cloud.transfers[id]!['status'], 'cancelled');
+      await expectLater(repo.cancel(t), throwsArgumentError, reason: 'dobara nahi');
+    });
+
+    test('aane wala transfer: nayi category + naya piece stock mein, sirf ek dafa', () async {
+      cloud.transfers['in1'] = {
+        'fromBranch': 'b2',
+        'toBranch': 'b1',
+        'status': 'sent',
+        'sentAt': 1,
+        'items': [
+          {
+            'categoryName': 'LED',
+            'idFields': ['Serial No.'],
+            'brand': 'Haier',
+            'model': '32 inch',
+            'idValues': {'Serial No.': 'HR-998877'},
+            'costPrice': 40000,
+            'cashPrice': 48000,
+          },
+        ],
+      };
+      final list = await repo.incoming();
+      expect(list.single.pending, isTrue);
+      expect(await repo.receive(list.single), 1);
+      expect(cloud.transfers['in1']!['status'], 'received');
+      final items = await InstRepository.instance.items(status: itemInStock);
+      expect(items.single.title, 'Haier 32 inch');
+      expect(items.single.costPrice, 40000);
+      final cats = await InstRepository.instance.categories();
+      expect(cats.map((c) => c.name), contains('LED'));
+      expect(await repo.imported('in1'), isTrue);
+      expect(await repo.importItems(list.single), 0, reason: 'dobara import nahi');
+      await expectLater(repo.receive(list.single), throwsArgumentError, reason: 'cloud par pehle hi received');
+    });
+
+    test('wahi IMEI pehle se stock mein: receive se pehle hi rad (cloud par sent hi rahe)', () async {
+      await newItem('A15', '356789012345678');
+      cloud.transfers['in2'] = {
+        'fromBranch': 'b2',
+        'toBranch': 'b1',
+        'status': 'sent',
+        'items': [
+          {'categoryName': 'Mobile', 'model': 'A15', 'idValues': {'IMEI 1': '356789012345678'}},
+        ],
+      };
+      final t = (await repo.incoming()).single;
+      await expectLater(repo.receive(t), throwsArgumentError);
+      expect(cloud.transfers['in2']!['status'], 'sent');
+    });
+
+    test('bheja hua piece wapas aaya: wahi row dobara stock mein (duplicate nahi)', () async {
+      final a = await newItem('A15', '356789012345678');
+      await repo.send(items: [await item(a)], toBranch: 'b2');
+      cloud.transfers['back'] = {
+        'fromBranch': 'b2',
+        'toBranch': 'b1',
+        'status': 'sent',
+        'items': [
+          {'categoryName': 'Mobile', 'brand': 'Samsung', 'model': 'A15', 'idValues': {'IMEI 1': '356789012345678'}, 'costPrice': 30000},
+        ],
+      };
+      final t = (await repo.incoming()).single;
+      expect(await repo.receive(t), 1);
+      final db = await AppDatabase.instance.database;
+      final n = (await db.rawQuery('SELECT COUNT(*) AS n FROM inst_items')).first['n'];
+      expect(n, 1);
+      expect((await item(a)).status, itemInStock);
+    });
+
+    test('khulasa: is branch ke ankde cloud par', () async {
+      await newItem('A15', '356789012345678');
+      await repo.publishSummary(force: true);
+      final s = BranchSummary.fromMap(cloud.summaries['b1']!);
+      expect(s.branchId, 'b1');
+      expect(s.itemsInStock, 1);
+      expect(s.stockCostValue, 30000);
+      final all = await repo.summaries();
+      expect(all.single.branchId, 'b1');
+    });
+  });
+}

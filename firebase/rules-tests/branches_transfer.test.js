@@ -1,0 +1,91 @@
+// v53: branch_summary (maalik ka dashboard) + stock_transfers — LIVE rules (firebase/firestore.rules).
+// Firestore emulator only. Chalayen: npm test (firebase/rules-tests).
+import { readFileSync } from 'node:fs';
+import { test, before, after, beforeEach } from 'node:test';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, deleteDoc, where } from 'firebase/firestore';
+
+const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+
+let env;
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-ah-branches',
+    firestore: { rules, host: '127.0.0.1', port: 8080 },
+  });
+});
+after(async () => { await env.cleanup(); });
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'branch_members/uid-b1'), { branchId: 'b1' });
+    await setDoc(doc(db, 'branch_members/uid-b2'), { branchId: 'b2' });
+    await setDoc(doc(db, 'branch_members/uid-b3'), { branchId: 'b3' });
+    await setDoc(doc(db, 'branch_members/uid-owner'), { branchId: 'b1', owner: true });
+    await setDoc(doc(db, 'branch_members/uid-fake'), { branchId: 'b2', owner: 'true' });
+    await setDoc(doc(db, 'branch_summary/b1'), { branchId: 'b1', at: 1 });
+    await setDoc(doc(db, 'branch_summary/b2'), { branchId: 'b2', at: 1 });
+    await setDoc(doc(db, 'stock_transfers/t1'), {
+      id: 't1', fromBranch: 'b1', toBranch: 'b2', status: 'sent', items: [{ model: 'A15' }], sentAt: 1,
+    });
+  });
+});
+
+const as = (uid) => env.authenticatedContext(uid).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+const transfer = (from, to, extra = {}) => ({ id: 'tx', fromBranch: from, toBranch: to, status: 'sent', items: [{ model: 'X' }], ...extra });
+
+test('branch_summary: apni likh / parh sake, doosri nahi', async () => {
+  const b1 = as('uid-b1');
+  await assertSucceeds(setDoc(doc(b1, 'branch_summary/b1'), { branchId: 'b1', at: 2, receivable: 5000 }));
+  await assertSucceeds(getDoc(doc(b1, 'branch_summary/b1')));
+  await assertFails(getDoc(doc(b1, 'branch_summary/b2')));
+  await assertFails(setDoc(doc(b1, 'branch_summary/b2'), { branchId: 'b2', at: 2 }));
+  await assertFails(setDoc(doc(b1, 'branch_summary/b1'), { branchId: 'b2', at: 2 }));
+  await assertFails(getDocs(collection(b1, 'branch_summary')));
+  await assertFails(getDoc(doc(anon(), 'branch_summary/b1')));
+});
+
+test('branch_summary: sirf owner == true (bool) sab parhe', async () => {
+  await assertSucceeds(getDocs(collection(as('uid-owner'), 'branch_summary')));
+  await assertSucceeds(getDoc(doc(as('uid-owner'), 'branch_summary/b2')));
+  await assertFails(getDocs(collection(as('uid-fake'), 'branch_summary')));
+  // owner bhi doosri branch ka khulasa likh nahi sakta, na asal data parh sakta
+  await assertFails(setDoc(doc(as('uid-owner'), 'branch_summary/b2'), { branchId: 'b2', at: 9 }));
+});
+
+test('stock_transfers: sirf apni branch se bhejna, sahi shakal', async () => {
+  const b1 = as('uid-b1');
+  await assertSucceeds(setDoc(doc(b1, 'stock_transfers/n1'), transfer('b1', 'b2')));
+  await assertFails(setDoc(doc(b1, 'stock_transfers/n2'), transfer('b2', 'b3')));
+  await assertFails(setDoc(doc(b1, 'stock_transfers/n3'), transfer('b1', 'b1')));
+  await assertFails(setDoc(doc(b1, 'stock_transfers/n4'), transfer('b1', 'b2', { status: 'received' })));
+  await assertFails(setDoc(doc(b1, 'stock_transfers/n5'), transfer('b1', 'b2', { items: [] })));
+  await assertFails(setDoc(doc(as('unprovisioned'), 'stock_transfers/n6'), transfer('b1', 'b2')));
+});
+
+test('stock_transfers: bhejne / lene wali parh sake (query bhi), teesri nahi', async () => {
+  await assertSucceeds(getDoc(doc(as('uid-b1'), 'stock_transfers/t1')));
+  await assertSucceeds(getDoc(doc(as('uid-b2'), 'stock_transfers/t1')));
+  await assertFails(getDoc(doc(as('uid-b3'), 'stock_transfers/t1')));
+  await assertSucceeds(getDocs(query(collection(as('uid-b2'), 'stock_transfers'), where('toBranch', '==', 'b2'))));
+  await assertSucceeds(getDocs(query(collection(as('uid-b1'), 'stock_transfers'), where('fromBranch', '==', 'b1'))));
+  await assertFails(getDocs(query(collection(as('uid-b3'), 'stock_transfers'), where('toBranch', '==', 'b2'))));
+});
+
+test('stock_transfers: lene wali received, bhejne wali cancelled — sirf ek dafa, sirf status', async () => {
+  await assertFails(updateDoc(doc(as('uid-b1'), 'stock_transfers/t1'), { status: 'received', doneAt: 2 }));
+  await assertFails(updateDoc(doc(as('uid-b3'), 'stock_transfers/t1'), { status: 'received', doneAt: 2 }));
+  await assertFails(updateDoc(doc(as('uid-b2'), 'stock_transfers/t1'), { status: 'received', items: [] }));
+  await assertFails(updateDoc(doc(as('uid-b2'), 'stock_transfers/t1'), { status: 'cancelled', doneAt: 2 }));
+  await assertSucceeds(updateDoc(doc(as('uid-b2'), 'stock_transfers/t1'), { status: 'received', doneAt: 2, doneBy: 'x', updatedAt: 2 }));
+  // dobara nahi (pehle hi received)
+  await assertFails(updateDoc(doc(as('uid-b1'), 'stock_transfers/t1'), { status: 'cancelled', doneAt: 3 }));
+  await assertFails(deleteDoc(doc(as('uid-b1'), 'stock_transfers/t1')));
+});
+
+test('stock_transfers: bhejne wali (pending) cancel kar sake', async () => {
+  await assertSucceeds(updateDoc(doc(as('uid-b1'), 'stock_transfers/t1'), { status: 'cancelled', doneAt: 2, updatedAt: 2 }));
+  await assertFails(updateDoc(doc(as('uid-b2'), 'stock_transfers/t1'), { status: 'received', doneAt: 3 }));
+});

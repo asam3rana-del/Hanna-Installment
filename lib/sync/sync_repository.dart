@@ -49,6 +49,16 @@ class SyncRepository {
   /// port hone par yahan jurega. Kabhi sync nahi rokta — throw bhi kare to nazar-andaz.
   static Future<void> Function(Database db)? afterApply;
 
+  /// Kamyab sync ke baad (pull theek) — maslan branch ka khulasa cloud par. Intezar nahi hota, ghalti chup.
+  static Future<void> Function()? afterSync;
+
+  static void _runAfterSync() {
+    final f = afterSync;
+    if (f == null) return;
+    // ignore: discarded_futures
+    f().catchError((Object _) {});
+  }
+
   /// Local DB kholne ka tareeqa — tests in-memory DB dete hain.
   static Future<Database> Function() openDb = () => AppDatabase.instance.database;
 
@@ -207,6 +217,7 @@ class SyncRepository {
         sinceFull >= 0 &&
         sinceFull < fullPullEveryMs) {
       await queue.pruneSynced(nowMs() - pruneAfterMs);
+      _runAfterSync();
       return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: true, pushError: pushBlocked);
     }
 
@@ -252,6 +263,7 @@ class SyncRepository {
 
     // Safai: 7 din se purani synced queue rows.
     await queue.pruneSynced(nowMs() - pruneAfterMs);
+    _runAfterSync();
 
     return SyncResult(
       pushedCount: pushed,

@@ -24,6 +24,7 @@ String instStatusLabel(String s) => switch (s) {
       itemSold => Loc.t('Sold', 'فروخت'),
       itemReturned => Loc.t('Returned', 'واپس'),
       itemRepossessed => Loc.t('Taken back', 'واپس لیا'),
+      itemTransferred => Loc.t('Sent to branch', 'دوسری برانچ'),
       _ => s,
     };
 
@@ -31,6 +32,7 @@ Color _statusColor(AppPalette p, String s) => switch (s) {
       itemInStock => p.teal,
       itemSold => p.blue,
       itemRepossessed => p.red,
+      itemTransferred => p.purple,
       _ => p.amber,
     };
 

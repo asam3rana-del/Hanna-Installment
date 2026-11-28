@@ -104,6 +104,28 @@ abstract class SyncHeartbeat {
 /// Heartbeat documents ki collection.
 const String heartbeatCollection = 'branch_sync';
 
+/// Branches ke darmiyan (v53): branch ka khulasa (maalik ka dashboard) + stock transfer. Asal data har branch ka
+/// alag hi rehta hai; yeh sirf do chhoti collections hain (firebase/firestore.rules).
+abstract class BranchSharing {
+  /// Is branch ka khulasa `branch_summary/{meri branch}` (poora replace).
+  Future<void> writeBranchSummary(Map<String, Object?> data);
+
+  /// Sab branches ke khulase. Sirf maalik (branch_members mein `owner: true`) — warna permission denied (throw).
+  Future<List<Map<String, Object?>>> readBranchSummaries();
+
+  /// Naya transfer `stock_transfers/{id}`.
+  Future<void> createTransfer(String id, Map<String, Object?> data);
+
+  /// Transfers jahan [field] ('fromBranch' / 'toBranch') == [branch].
+  Future<List<Map<String, Object?>>> transfersWhere(String field, String branch);
+
+  /// 'sent' => [to] ('received' / 'cancelled') ek hi dafa (transaction). false = pehle hi badal chuka / nahi mila.
+  Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra);
+}
+
+const branchSummaryCollection = 'branch_summary';
+const stockTransferCollection = 'stock_transfers';
+
 abstract class SyncBackend {
   /// Ek queue entry Firestore par push. true = kamyab.
   Future<bool> push(SyncQueueEntry entry);

@@ -147,7 +147,10 @@ const itemSold = 'sold';
 const itemReturned = 'returned';
 const itemRepossessed = 'repossessed';
 
-const itemStatuses = <String>[itemInStock, itemSold, itemReturned, itemRepossessed];
+/// Doosri branch ko bheja (stock transfer, inst_branches.dart) — is branch ke stock mein nahi.
+const itemTransferred = 'transferred';
+
+const itemStatuses = <String>[itemInStock, itemSold, itemReturned, itemRepossessed, itemTransferred];
 
 /// Ek piece (ek mobile / ek bike). Qist par bikne ke baad `status = sold` (Step 3 mein plan se judega).
 class InstItem {
