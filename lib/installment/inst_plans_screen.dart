@@ -1282,9 +1282,35 @@ class _InstPlanDetailScreenState extends State<InstPlanDetailScreen> {
     );
     if (res == null || !mounted) return;
     try {
-      final payId = await InstPlanRepository.instance
-          .receive(v.plan.id,
-              amount: res.amount, fine: res.fine, method: res.method, note: res.note, discount: res.discount, paidAt: res.paidAt);
+      Future<int> save(bool allowDup) => InstPlanRepository.instance.receive(v.plan.id,
+          amount: res.amount,
+          fine: res.fine,
+          method: res.method,
+          note: res.note,
+          discount: res.discount,
+          paidAt: res.paidAt,
+          allowRecentDuplicate: allowDup);
+      int payId;
+      try {
+        payId = await save(false);
+      } on DuplicateCollectionException catch (d) {
+        if (!mounted) return;
+        final again = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(Loc.t('Already received?', 'پہلے ہی وصول ہو چکا؟')),
+            content: Text(Loc.t(
+                '${instRs(d.amount)} was recorded on this plan a moment ago. Record it AGAIN only if the customer really paid twice.',
+                '${instRs(d.amount)} اس پلان پر ابھی ابھی درج ہو چکا ہے۔ دوبارہ صرف تب درج کریں جب کسٹمر نے واقعی دو دفعہ دیا ہو۔')),
+            actions: [
+              FilledButton(onPressed: () => Navigator.pop(ctx, false), child: Text(Loc.t('No, don\'t save', 'نہیں، محفوظ نہ کریں'))),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(Loc.t('Yes, record again', 'ہاں، دوبارہ درج کریں'))),
+            ],
+          ),
+        );
+        if (again != true || !mounted) return;
+        payId = await save(true);
+      }
       await _reload();
       if (!mounted) return;
       final fresh = _v;

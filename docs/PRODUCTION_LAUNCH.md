@@ -1,3 +1,7 @@
+> **Update 2026-11-29:** neeche wala privacy template ab mukammal policy ban chuka hai: `docs/PRIVACY_POLICY.md`
+> (business name, address, data, sync, haq). Maalik ko sirf contact email / phone likh kar public URL par daalna hai.
+> Taaza production halat aur saboot: `docs/AUDIT_STATUS.md`.
+
 # Production launch guide (Play Store) — 2026-11-10
 
 Code mein jo ho sakta tha wo ho chuka hai (dekhein `COMMERCIAL_AUDIT_2026-11-10.md`, `UPGRADE_FLUTTER_3_47.md`).

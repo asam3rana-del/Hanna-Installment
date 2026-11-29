@@ -426,6 +426,9 @@ class InstPlanRepository {
     return r.isEmpty ? null : (r.first['id'] as num).toInt();
   }
 
+  /// Duplicate wasooli ki khirki: itne waqt mein wahi raqam dobara ho to tasdeeq.
+  static const duplicateWindowMs = 3 * 60 * 1000;
+
   /// Plan number se id (customer QR scan). Chhote / bade harf barabar.
   Future<int?> planIdForNo(String planNo) async {
     final db = await AppDatabase.instance.database;
@@ -441,7 +444,13 @@ class InstPlanRepository {
   /// Wasooli. [discount] (sirf Admin / Manager) = poori / jaldi adaigi par chhoot: baqi mein se kam hoti hai magar
   /// paisa nahi aata (alag `discount` payment, cash row nahi). Wapas: payment id (sirf discount ho to us ki id).
   Future<int> receive(int planId,
-      {required double amount, double fine = 0, String method = 'cash', String note = '', int? paidAt, double discount = 0}) async {
+      {required double amount,
+      double fine = 0,
+      String method = 'cash',
+      String note = '',
+      int? paidAt,
+      double discount = 0,
+      bool allowRecentDuplicate = false}) async {
     await LicenseService.instance.requireWritable(); // license khatam / tareekh ghalat => sirf dekhna
     if (!amount.isFinite || amount < 0 || !fine.isFinite || fine < 0 || !discount.isFinite || discount < 0) {
       throw ArgumentError('Raqam theek nahi.');
@@ -460,6 +469,16 @@ class InstPlanRepository {
       if (!current.plan.isActive) throw ArgumentError('Ye plan band hai (${current.plan.status}).');
       if (amount + discount > current.status.remaining + 0.5) {
         throw ArgumentError('Baqi sirf ${current.status.remaining.round()} hai — raqam + discount is se zyada nahi.');
+      }
+      // Duplicate guard: isi plan par pichhle [duplicateWindowMs] mein isi device par wahi raqam darj hui? (do dafa
+      // "Receive" dab jana / ek hi qist do worker likh dein). User tasdeeq kare tab hi dobara ([allowRecentDuplicate]).
+      if (!allowRecentDuplicate && amount > 0) {
+        final dup = await txn.rawQuery(
+            'SELECT id, amount, createdAt FROM inst_payments WHERE planId = ? AND kind = ? AND ABS(amount - ?) < 0.005 AND createdAt >= ? LIMIT 1',
+            [planId, payInstallment, amount, _now() - duplicateWindowMs]);
+        if (dup.isNotEmpty) {
+          throw DuplicateCollectionException(amount: amount, at: ((dup.first['createdAt'] as num?) ?? 0).toInt());
+        }
       }
       var payId = 0;
       if (amount > 0 || fine > 0) {
@@ -1062,4 +1081,15 @@ class MonthPoint {
   final double collected;
   final double profit;
   const MonthPoint({required this.monthStart, required this.sale, required this.collected, required this.profit});
+}
+
+
+/// Isi plan par abhi abhi wahi raqam darj ho chuki (duplicate guard). UI tasdeeq le kar
+/// `receive(..., allowRecentDuplicate: true)` dobara chalaye.
+class DuplicateCollectionException implements Exception {
+  final double amount;
+  final int at;
+  const DuplicateCollectionException({required this.amount, required this.at});
+  @override
+  String toString() => 'Isi plan par ${amount.round()} abhi abhi darj ho chuka hai.';
 }

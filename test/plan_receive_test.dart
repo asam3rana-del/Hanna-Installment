@@ -104,6 +104,17 @@ void main() {
     expect(await cashInRows(), before);
   });
 
+  test('duplicate guard: wahi raqam 3 min mein dobara => tasdeeq ke baghair rad, tasdeeq se darj', () async {
+    await repo.receive(planId, amount: 200);
+    await expectLater(repo.receive(planId, amount: 200), throwsA(isA<DuplicateCollectionException>()));
+    expect(await remaining(), 800, reason: 'doosri entry nahi likhi gayi');
+    await repo.receive(planId, amount: 200, allowRecentDuplicate: true);
+    expect(await remaining(), 600);
+    // alag raqam par koi rok nahi
+    await repo.receive(planId, amount: 150);
+    expect(await remaining(), 450);
+  });
+
   test('ek phone par do wasooliyan saath saath: mil kar baqi se zyada nahi', () async {
     final results = await Future.wait([
       repo.receive(planId, amount: 700).then((_) => true, onError: (_) => false),

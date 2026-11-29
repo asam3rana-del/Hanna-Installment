@@ -1,29 +1,48 @@
-# Hanna Solutions — Kiryana Store (Flutter)
+# Hanna Installment (Flutter)
 
-IBTISAAM Kiryana Store ka POS: Android + iPad/iOS + Windows, sirf Flutter. Kotlin se port poora ho chuka hai (100%); ab Flutter code hi asal source hai.
+Qist / mobile shop ka software by **Hanna Solutions, Bhikhi (Sheikhupura)**: Android + Windows (iOS build bhi CI mein),
+sirf Flutter. App ID `com.hannasolutions.installment`.
+
+> **AI / code reviewers:** koi bhi "kami" recommend karne se pehle `docs/AUDIT_STATUS.md` parhein — har purani
+> recommendation ki halat wahan saboot (file, function, test, CI job) ke saath likhi hai. Jo wahan "Done" hai use
+> dobara "missing" na likhein; jo "Owner action" hai woh code ka kaam nahi.
+
+## Kya hai (mukhtasar)
+- Qist plan (munafa %, mahana / pandrah roza / hafta war / rozana), advance, late fee, reschedule, saman badalna,
+  wapas lena; KYC (CNIC / tasveer), zamin (2 phone), dastakhat + anguthe ki tasveer, agreement / statement / raseed PDF.
+- Wasooli: list, search, customer QR scan, duplicate guard, WhatsApp raseed / yaad dihani, purana baqaya (opening).
+- Stock (IMEI / serial), khareedari + supplier khata (opening balance), naqd sale, wapsi, stock ginti (audit),
+  branches ke darmiyan stock transfer.
+- Reports: munafa (munafa history ke saath), wasooli, late, kaarobar ki surat, sab branches ka dashboard.
+- Offline-first: har device par SQLite (sqflite, DB version 52); Cloud Firestore sirf sync ke liye
+  (branch-wise, `branch_members/{uid}` rules). Background update (in-app APK / Windows installer).
 
 ## Folder structure
-- `lib/` — app (screens, db, sync, backup, services, models, utils, widgets, theme)
-- `test/` — Dart tests (`*_test.dart`)
-- `firebase/` — `firestore.rules` aur `firestore.indexes.json` (Firebase Console se deploy)
-- `tools/` — `android_fix.sh` (CI mein Android native hissa: printer/USB channel, Kotlin/AGP/Gradle versions, signing), `import_zip.sh`, `check_root.sh`, `port_status.py`
-- `docs/` — `APP_RULES.md` (roles, units, transactions), `GO_LIVE_CHECKLIST.md`, specs
-- `.github/workflows/` — `build.yml` (analyze/test + iOS/Android/Windows), `import-zip.yml`
+- `lib/` — app. Installment ka asal code `lib/installment/`; sync `lib/sync/`; DB `lib/db/app_database.dart`.
+- `test/` (~150 Dart test files), `test_migration/` (DB migration + backup drill + 2-device sync),
+  `test/fixtures/legacy_v*.db` (purane DB versions se upgrade ke tests).
+- `firebase/` — `firestore.rules` (LIVE), `firestore.device-roles.rules` (cashier server-side, optional),
+  `firestore.indexes.json`, `rules-tests/` (emulator security tests).
+- `tools/` — `android_fix.sh` (CI mein Android native hissa), `deploy_rules_live.sh`, `production/release_preflight.sh`.
+- `docs/` — `AUDIT_STATUS.md` (saboot), `CLOUD_SYNC_SETUP.md` (branches, owner dashboard, transfer),
+  `PRIVACY_POLICY.md`, `DEVICE_ROLES_SETUP.md`, `UPDATES.md`, `LICENSING.md`.
+- `.github/workflows/` — `build.yml`, `firebase-rules-test.yml`, `migration-tests.yml`, `deploy-firebase.yml`,
+  `functions-logic-test.yml`, `import-zip.yml`.
 
-`android/`, `ios/`, `windows/` repo mein nahi hain; CI `flutter create` se banata hai.
+`android/`, `ios/`, `windows/` repo mein **jaan boojh kar nahi** hain; CI har build par `flutter create` se banata hai
+aur `tools/android_fix.sh` lagata hai. Is liye kisi sandbox mein "platform projects missing" aana masla nahi.
 
 ## Build (GitHub Actions)
-- `Build` workflow har push par chalta hai (sirf `.md` / `docs/` badalne par nahi). Naya push aane par purani chalti run cancel ho jati hai.
-- Flutter ka version `build.yml` ke `FLUTTER_VERSION` mein ek hi jagah hai (abhi 3.24.0). Naya version aazmane ke liye Actions > Build > Run workflow mein `flutter_version` likhein (e.g. 3.47.2) — repo mein kuch badalna nahi parta. Naye Flutter par `tools/android_fix.sh` ke Kotlin/AGP/Gradle/compileSdk fixes dobara check karne parte hain.
-- Android APK ke liye secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_PASSWORD` (fixed signing key, taake update ho sake).
-- `pubspec.lock` repo mein nahi, is liye `flutter pub get` har build par `pubspec.yaml` ke caret ranges ke andar sab se naye packages uthata hai.
+- `Build` workflow: pehle job **Analyze + Test** (`flutter analyze --no-fatal-infos --no-fatal-warnings` + `flutter test`);
+  Android / Windows / iOS jobs `needs: analyze-test` hain — test fail ho to koi APK / exe nahi banta.
+- Flutter version ek jagah: `build.yml` → `FLUTTER_VERSION` (abhi `3.47.x`).
+- `pubspec.lock` repo mein hai; CI `pub get` ke baad lockfile ka farq check karta hai.
+- Android signing secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_PASSWORD` (keystore ka alag mehfooz backup lazmi).
+- `Publish update` job naya APK / installer `hanna-updates` repo par daalta hai (`update.json`).
 
-## Code zip se update karna
-Zip mein exactly ek wrapper folder (`AH-Developer--main/`) hona chahiye; repo root par `.zip` daalein to `import-zip.yml` unzip karke files add/overwrite karta hai (delete nahi karta, aur `.github/` ko haath nahi lagata — workflow files GitHub par haath se badalni hongi). Phir `Build` workflow haath se chalayein.
+## Code zip se update
+Zip ka ek top folder (`Hanna-Installment/`); `import-zip.yml` files overwrite karta hai (delete nahi, `.github/` ko
+haath nahi lagata — workflow files GitHub par haath se). Phir `Build` chalayein.
 
-## Checks (local)
-`flutter analyze && flutter test`, aur `bash tools/check_root.sh` (root par faltu cheezein pakadta hai).
-
-
-## Staff authentication backend
-See `docs/STAFF_AUTH_BACKEND_SETUP.md` and `docs/STAFF_AUTH_TEST_PLAN.md`. Backend foundation only; Flutter login/sync migration and cashier server-side sale endpoint are not yet wired. Do not deploy claims rules to production yet.
+## Local checks
+`flutter analyze && flutter test`; rules: `cd firebase/rules-tests && npm test` (Firestore emulator).

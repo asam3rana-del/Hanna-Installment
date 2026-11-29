@@ -1,3 +1,7 @@
+> **Note 2026-11-29:** yeh file zyada tar purane POS (Kiryana, project `my-grocery-pos-8a444`) daur ki hai. Hanna
+> Installment ka live project `hanna-installment` hai aur us ki taaza halat, saboot ke saath, `docs/AUDIT_STATUS.md`
+> mein hai. Is file ki baatein (Flutter 3.24, lockfile nahi, staff auth backend-only) ko taaza na samjhein.
+
 # Production release gate
 
 ## Status update 2026-11-02 (purani baatein jo ab badal chuki hain)
