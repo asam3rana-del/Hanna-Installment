@@ -69,7 +69,10 @@ naye hain). Purani rules par yeh dono features "permission denied" denge, baqi s
   Sirf ankde: lena hai, late, jari plan, aaj / mahine ki wasooli, munafa, stock, supplier ko dena, customers ki ginti.
 - Jis device par maalik dashboard dekhe, Firebase console → `branch_members/{us device ki ID}` mein field
   **`owner`** (type **boolean**) = **true** lagayein. String "true" nahi chalega.
-- Owner bhi doosri branch ka asal data (customers, qisten) nahi dekh sakta — sirf khulasa.
+- Branch ke card par tap => **Branch record (sirf dekhna, search se)**: plan no. / phone / CNIC / naam likh kar Search.
+  Pehle se kuch load nahi hota (Firebase reads bachane ko). Customer kholne par profile + zamin + plans; plan kholne par
+  qiston ka khaka, har wasooli aur saman. Entry / wasooli / delete nahi (rules: owner sirf parh sakta hai).
+  Naam se search ke liye index `customers: branchId + name` chahiye — GitHub "Deploy Firebase" (indexes) ek dafa.
 
 ### Stock transfer (Mazeed → Stock Transfer)
 - Bhejne wali branch: "Stock bhejein" → lene wali branch ka **code** → pieces chunein → Send. Pieces foran is branch

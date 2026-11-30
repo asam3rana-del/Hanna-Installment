@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:hanna_installment/db/app_database.dart';
+import 'package:hanna_installment/installment/inst_branch_records.dart';
 import 'package:hanna_installment/installment/inst_branches.dart';
 import 'package:hanna_installment/installment/inst_models.dart';
 import 'package:hanna_installment/installment/inst_repository.dart';
@@ -47,6 +48,21 @@ class FakeCloud implements SyncBackend, BranchSharing {
   @override
   Future<List<Map<String, Object?>>> transfersWhere(String field, String branch) async =>
       [for (final e in transfers.entries) if (e.value[field] == branch) {...e.value, 'id': e.key}];
+  final docs = <String, List<Map<String, Object?>>>{};
+  @override
+  Future<List<Map<String, Object?>>> branchDocs(String collection, String branch,
+          {Map<String, Object?> where = const {}, int limit = 300}) async =>
+      [
+        for (final d in docs[collection] ?? const <Map<String, Object?>>[])
+          if (d['branchId'] == branch && where.entries.every((e) => d[e.key] == e.value)) d
+      ].take(limit).toList();
+
+  @override
+  Future<List<Map<String, Object?>>> branchPrefix(String collection, String branch, String field, String prefix, {int limit = 20}) async => [
+        for (final d in docs[collection] ?? const <Map<String, Object?>>[])
+          if (d['branchId'] == branch && '${d[field] ?? ''}'.startsWith(prefix)) d
+      ].take(limit).toList();
+
   @override
   Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra) async {
     final t = transfers[id];
@@ -117,6 +133,68 @@ void main() {
       expect(all.activePlans, 3);
       expect(all.collectedToday, 50, reason: 'kal ka khulasa aaj ki wasooli mein nahi');
       expect(BranchSummary.fromMap(const BranchSummary(branchId: 'b1', receivable: 5).toMap()).receivable, 5);
+    });
+  });
+
+  group('branch record (maalik, sirf dekhna)', () {
+    final plans = <Map<String, Object?>>[
+      {
+        'serverId': 'p1', 'planNo': 'Q-B20001', 'customerServerId': 'c1', 'itemServerId': 'i1', 'status': 'active',
+        'totalPrice': 1000, 'advance': 200, 'createdAt': 10,
+        'schedule': [
+          {'seq': 2, 'dueDate': 200, 'amount': 400},
+          {'seq': 1, 'dueDate': 100, 'amount': 400},
+        ],
+      },
+      {'serverId': 'p2', 'planNo': 'Q-B20002', 'customerServerId': 'c2', 'status': 'completed', 'totalPrice': 500, 'createdAt': 99},
+      {'serverId': 'p3', 'planNo': 'Q-B20003', 'customerServerId': 'c1', 'status': 'active', 'totalPrice': 1, '_deleted': true},
+    ];
+    final customers = <Map<String, Object?>>[
+      {'serverId': 'c1', 'name': 'Ali', 'phone': '0300'},
+      {'serverId': 'c2', 'name': 'Bilal', 'phone': '0311'},
+    ];
+
+    test('plans + customer naam, mita hua bahar, jaari pehle, schedule tarteeb se', () {
+      final rows = branchPlanRows(plans, customers);
+      expect(rows.map((r) => r.planNo), ['Q-B20001', 'Q-B20002']);
+      expect(rows.first.customerName, 'Ali');
+      expect(rows.first.schedule.map((s) => s.seq), [1, 2]);
+      expect(rows.first.matches('0300'), isTrue);
+      expect(rows.first.matches('bilal'), isFalse);
+    });
+
+    test('search: kya likha hai pehchan + roop (reads bachane ko seedhi barabari)', () {
+      expect(branchSearchKind('q-7f0012'), BranchSearchKind.plan);
+      expect(branchSearchKind('35201-1234567-1'), BranchSearchKind.cnic);
+      expect(branchSearchKind('0300 1234567'), BranchSearchKind.phone);
+      expect(branchSearchKind('ali'), BranchSearchKind.name);
+      expect(branchSearchKind('a'), BranchSearchKind.tooShort);
+      expect(branchSearchKind('123'), BranchSearchKind.tooShort);
+      expect(phoneVariants('0300-1234567'), containsAll(['03001234567', '+923001234567', '923001234567']));
+      expect(phoneVariants('+923001234567'), contains('03001234567'));
+      expect(cnicVariants('3520112345671'), contains('35201-1234567-1'));
+      expect(nameVariants('ali khan'), containsAll(['ali khan', 'Ali khan', 'Ali Khan']));
+      expect(branchItemIds('{"IMEI 1":"3567","IMEI 2":""}'), {'IMEI 1': '3567'});
+      expect(branchItemIds({'Serial': 'X1'}), {'Serial': 'X1'});
+      expect(branchItemIds('ghalat'), isEmpty);
+      expect(branchItemTitle({'brand': 'Samsung', 'model': 'A15', 'idValues': '{"IMEI 1":"3567"}'}), 'Samsung A15 • 3567');
+    });
+
+    test('wasool / baqi / qiston ki haalat (advance qiston mein nahi ginta)', () {
+      final p = branchPlanRows(plans, customers).first;
+      final m = branchPlanMoney(p, [
+        {'kind': 'advance', 'amount': 200},
+        {'kind': 'installment', 'amount': 400, 'fine': 50},
+        {'kind': 'installment', 'amount': 100},
+        {'kind': 'installment', 'amount': 999, '_deleted': true},
+      ]);
+      expect(m.paid, 700);
+      expect(m.installmentsPaid, 500);
+      expect(m.remaining, 300);
+      expect(m.fines, 50);
+      expect(branchScheduleState(p, m.installmentsPaid, 150), ['paid', 'part']);
+      expect(branchScheduleState(p, m.installmentsPaid, 250), ['paid', 'late']);
+      expect(branchScheduleState(p, 0, 50), ['due', 'due']);
     });
   });
 
@@ -274,6 +352,28 @@ void main() {
       final n = (await db.rawQuery('SELECT COUNT(*) AS n FROM inst_items')).first['n'];
       expect(n, 1);
       expect((await item(a)).status, itemInStock);
+    });
+
+    test('branch record: naam ke shuru se search sirf us branch mein', () async {
+      cloud.docs['customers'] = [
+        {'branchId': 'b2', 'serverId': 'c1', 'name': 'Ali Khan'},
+        {'branchId': 'b2', 'serverId': 'c2', 'name': 'Bilal'},
+        {'branchId': 'b3', 'serverId': 'c3', 'name': 'Ali Raza'},
+      ];
+      final api = await repo.api();
+      final r = await api.branchPrefix('customers', 'b2', 'name', 'Ali');
+      expect(r.single['serverId'], 'c1');
+    });
+
+    test('branch record: sirf us branch ke docs, extra filter ke saath', () async {
+      cloud.docs['inst_items'] = [
+        {'branchId': 'b2', 'serverId': 'x1', 'status': itemInStock},
+        {'branchId': 'b2', 'serverId': 'x2', 'status': itemSold},
+        {'branchId': 'b3', 'serverId': 'x3', 'status': itemInStock},
+      ];
+      final api = await repo.api();
+      final r = await api.branchDocs('inst_items', 'b2', where: const {'status': itemInStock});
+      expect(r.single['serverId'], 'x1');
     });
 
     test('khulasa: is branch ke ankde cloud par', () async {

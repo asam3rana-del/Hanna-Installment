@@ -326,6 +326,28 @@ class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
   }
 
   @override
+  Future<List<Map<String, Object?>>> branchDocs(String collection, String branch,
+      {Map<String, Object?> where = const {}, int limit = 300}) async {
+    await _readyOrThrow();
+    final docs = await _fs.query(collection, [
+      RestFilter('branchId', 'EQUAL', branch),
+      for (final e in where.entries) RestFilter(e.key, 'EQUAL', e.value),
+    ], limit: limit);
+    return [for (final d in docs) {...?d.data(), 'id': d.id}];
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> branchPrefix(String collection, String branch, String field, String prefix, {int limit = 20}) async {
+    await _readyOrThrow();
+    final docs = await _fs.query(collection, [
+      RestFilter('branchId', 'EQUAL', branch),
+      RestFilter(field, 'GREATER_THAN_OR_EQUAL', prefix),
+      RestFilter(field, 'LESS_THAN', '$prefix\uf8ff'),
+    ], limit: limit);
+    return [for (final d in docs) {...?d.data(), 'id': d.id}];
+  }
+
+  @override
   Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra) async {
     await _readyOrThrow();
     return _fs.runTransaction<bool>((tx) async {
@@ -359,7 +381,7 @@ class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
 
     var lateFailed = false;
     Future<MapEntry<String, List<SyncDoc>>> load(String collection) async {
-      final overlap = stockPullCollections.contains(collection) ? stockPullOverlapMs : pullOverlapMs;
+      final overlap = syncPullFullOverlap && stockPullCollections.contains(collection) ? stockPullOverlapMs : pullOverlapMs;
       final threshold = since > overlap ? since - overlap : 0;
       final docs = await _fs.query(collection, [
         RestFilter('branchId', 'EQUAL', branch),

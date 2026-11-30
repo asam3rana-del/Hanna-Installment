@@ -121,6 +121,14 @@ abstract class BranchSharing {
 
   /// 'sent' => [to] ('received' / 'cancelled') ek hi dafa (transaction). false = pehle hi badal chuka / nahi mila.
   Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra);
+
+  /// Maalik: kisi bhi branch ke records SIRF PARHNA (`branchId == branch` + [where] ki barabari, zyada se zyada [limit]).
+  /// Rules mein `owner: true` zaroori — warna permission denied.
+  Future<List<Map<String, Object?>>> branchDocs(String collection, String branch,
+      {Map<String, Object?> where = const {}, int limit = 300});
+
+  /// Maalik: [field] [prefix] se shuru (naam se search). Index: `branchId` + [field] (firestore.indexes.json).
+  Future<List<Map<String, Object?>>> branchPrefix(String collection, String branch, String field, String prefix, {int limit = 20});
 }
 
 const branchSummaryCollection = 'branch_summary';
@@ -181,6 +189,10 @@ bool isQuotaError(Object e) {
   } catch (_) {}
   return looksLikeQuotaMessage(e.toString());
 }
+
+/// Firebase ki roz ki muft hadd khatam (Sync History / Sync Now mein).
+const String quotaExhaustedMessage =
+    'Firebase daily free limit is used up (quota exceeded). Data is safe on this device; sync will resume by itself after the daily reset (about 1 PM Pakistan time). / Firebase کی روز کی مفت حد ختم۔ ڈیٹا محفوظ ہے؛ روزانہ ری سیٹ (تقریباً دوپہر 1 بجے) کے بعد سنک خود ہو جائے گا۔';
 
 bool looksLikeQuotaMessage(String s) {
   final l = s.toLowerCase();

@@ -131,7 +131,8 @@ service cloud.firestore {
     }
 
     match /{collection}/{docId} {
-      allow read: if isSyncedCollection(collection) && canRead();
+      // Maalik (branch_members mein owner: true) har branch ka record PARH sakta hai (likh nahi) — inst_branches.dart.
+      allow read: if isSyncedCollection(collection) && (canRead() || isOwner());
       allow create: if isSignedIn() && isSyncedCollection(collection)
                      && hasBranchId() && isMyBranch(request.resource.data.branchId);
       allow update: if isSignedIn() && isSyncedCollection(collection)
@@ -396,8 +397,9 @@ service cloud.firestore {
     }
 
     match /{collection}/{docId} {
-      allow read: if isSyncedCollection(collection) && canRead()
-                   && (!isCashier() || cashierReadable(collection));
+      // Maalik (owner: true, cashier nahi) har branch ka record PARH sakta hai (likh nahi) — inst_branches.dart.
+      allow read: if isSyncedCollection(collection)
+                   && ((canRead() && (!isCashier() || cashierReadable(collection))) || (isOwner() && !isCashier()));
       allow create: if isSignedIn() && isSyncedCollection(collection)
                      && hasBranchId() && isMyBranch(request.resource.data.branchId)
                      && (!isCashier() || cashierMayCreate(collection));

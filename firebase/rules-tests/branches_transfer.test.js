@@ -25,6 +25,8 @@ beforeEach(async () => {
     await setDoc(doc(db, 'branch_members/uid-owner'), { branchId: 'b1', owner: true });
     await setDoc(doc(db, 'branch_members/uid-fake'), { branchId: 'b2', owner: 'true' });
     await setDoc(doc(db, 'branch_summary/b1'), { branchId: 'b1', at: 1 });
+    await setDoc(doc(db, 'inst_plans/p2'), { branchId: 'b2', planNo: 'Q-B20001', status: 'active' });
+    await setDoc(doc(db, 'customers/c2'), { branchId: 'b2', name: 'Doosri branch ka customer' });
     await setDoc(doc(db, 'branch_summary/b2'), { branchId: 'b2', at: 1 });
     await setDoc(doc(db, 'stock_transfers/t1'), {
       id: 't1', fromBranch: 'b1', toBranch: 'b2', status: 'sent', items: [{ model: 'A15' }], sentAt: 1,
@@ -88,4 +90,20 @@ test('stock_transfers: lene wali received, bhejne wali cancelled — sirf ek daf
 test('stock_transfers: bhejne wali (pending) cancel kar sake', async () => {
   await assertSucceeds(updateDoc(doc(as('uid-b1'), 'stock_transfers/t1'), { status: 'cancelled', doneAt: 2, updatedAt: 2 }));
   await assertFails(updateDoc(doc(as('uid-b2'), 'stock_transfers/t1'), { status: 'received', doneAt: 3 }));
+});
+
+test('owner: doosri branch ka record PARH sake (query bhi), likh / mita na sake', async () => {
+  const o = as('uid-owner');
+  await assertSucceeds(getDoc(doc(o, 'inst_plans/p2')));
+  await assertSucceeds(getDocs(query(collection(o, 'customers'), where('branchId', '==', 'b2'))));
+  await assertFails(updateDoc(doc(o, 'inst_plans/p2'), { status: 'completed' }));
+  await assertFails(setDoc(doc(o, 'customers/new'), { branchId: 'b2', name: 'x' }));
+  await assertFails(deleteDoc(doc(o, 'customers/c2')));
+});
+
+test('owner nahi: doosri branch ka record band (owner: "true" string bhi nahi chalta)', async () => {
+  await assertFails(getDoc(doc(as('uid-b1'), 'inst_plans/p2')));
+  await assertFails(getDocs(query(collection(as('uid-b1'), 'customers'), where('branchId', '==', 'b2'))));
+  // uid-fake (owner: "true" string) b2 ka member hai — b1 ka record use nahi milta
+  await assertFails(getDocs(query(collection(as('uid-fake'), 'customers'), where('branchId', '==', 'b1'))));
 });

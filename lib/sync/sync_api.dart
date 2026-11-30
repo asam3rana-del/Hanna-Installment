@@ -130,6 +130,31 @@ class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
   }
 
   @override
+  Future<List<Map<String, Object?>>> branchDocs(String collection, String branch,
+      {Map<String, Object?> where = const {}, int limit = 300}) async {
+    final fs = await _fsOrThrow();
+    Query<Map<String, dynamic>> q = fs.collection(collection).where('branchId', isEqualTo: branch);
+    for (final e in where.entries) {
+      q = q.where(e.key, isEqualTo: e.value);
+    }
+    final r = await q.limit(limit).get(const GetOptions(source: Source.server));
+    return [for (final d in r.docs) {..._plain(d.data()), 'id': d.id}];
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> branchPrefix(String collection, String branch, String field, String prefix, {int limit = 20}) async {
+    final fs = await _fsOrThrow();
+    final r = await fs
+        .collection(collection)
+        .where('branchId', isEqualTo: branch)
+        .where(field, isGreaterThanOrEqualTo: prefix, isLessThan: '$prefix\uf8ff')
+        .orderBy(field)
+        .limit(limit)
+        .get(const GetOptions(source: Source.server));
+    return [for (final d in r.docs) {..._plain(d.data()), 'id': d.id}];
+  }
+
+  @override
   Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra) async {
     final fs = await _fsOrThrow();
     final ref = fs.collection(stockTransferCollection).doc(id);
@@ -492,7 +517,7 @@ class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
 
     var lateFailed = false;
     Future<MapEntry<String, List<SyncDoc>>> load(String collection) async {
-      final overlap = stockPullCollections.contains(collection) ? stockPullOverlapMs : pullOverlapMs;
+      final overlap = syncPullFullOverlap && stockPullCollections.contains(collection) ? stockPullOverlapMs : pullOverlapMs;
       final threshold = since > overlap ? since - overlap : 0;
       final snap = await fs
           .collection(collection)

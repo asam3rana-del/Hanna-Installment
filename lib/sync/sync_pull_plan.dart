@@ -15,6 +15,10 @@ const int pullOverlapMs = 10 * 60 * 1000;
 /// is liye dobara lagana nuqsan nahi karta. (Firestore reads ka khayal: 1 ghanta, 24 nahi.)
 const int stockPullOverlapMs = 60 * 60 * 1000;
 
+/// SyncRepository har pull se pehle set karta hai: true = [stockPullOverlapMs] (ghante wali poori pull / pehli pull),
+/// false = sab par [pullOverlapMs] (bar bar ki sync mein ghante bhar ke docs dobara na parhe — reads bachao).
+bool syncPullFullOverlap = true;
+
 /// Un collections ke naam jin par [stockPullOverlapMs] lagta hai.
 /// FIX (payment sync nahi hui, edit ke baad hui): paise wali collections bhi 1 ghante ka overlap. Device A ki
 /// entry ka `updatedAt` A ki clock se aur enqueue ke waqt ka hota hai; A der se push kare (net nahi / app band)

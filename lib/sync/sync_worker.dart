@@ -4,6 +4,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
 
 import 'sync_repository.dart';
+import 'sync_types.dart' show looksLikeQuotaMessage;
 
 /// Ek sync run ka natija — Kotlin `Result.success/failure(workDataOf(KEY_SUMMARY ...))`.
 class SyncOutcome {
@@ -118,13 +119,32 @@ class SyncWorker {
       _rerunRequested = true;
       return;
     }
+    // Firebase ki roz ki hadd khatam: ek ghanta khud koshish na karo (har koshish reads khati / app girati thi).
+    if (nowMs() < _pausedUntil) return;
+    // LOOP BREAKER: 10 min mein [maxAutoRuns] se zyada khud-ba-khud syncs => koi entry bar bar ban rahi hai; reads
+    // bachane ko ruko (15 min wala timer aur "Sync Now" chalte rehte hain).
+    _autoRuns.removeWhere((t) => nowMs() - t > autoRunWindowMs);
+    if (_autoRuns.length >= maxAutoRuns) return;
     if (!await isOnline()) return;
     if (_inFlight != null) {
       _rerunRequested = true; // await ke dauran koi aur shuru kar chuka
       return;
     }
+    _autoRuns.add(nowMs());
     await _start();
   }
+
+  /// Tests: loop-breaker / quota pause saaf.
+  void resetGuardsForTest() {
+    _pausedUntil = 0;
+    _autoRuns.clear();
+  }
+
+  int _pausedUntil = 0;
+  final List<int> _autoRuns = [];
+  static const int maxAutoRuns = 12;
+  static const int autoRunWindowMs = 10 * 60 * 1000;
+  static const int quotaPauseMs = 60 * 60 * 1000;
 
   /// Kotlin `syncNowOnce` (REPLACE) — "Sync Now" button / login ke baad. Chalti hui sync khatam hone
   /// ke baad taaza run; natija `SyncOutcome` mein (aur `lastOutcome` mein).
@@ -188,6 +208,7 @@ class SyncWorker {
       }
       outcome = SyncOutcome(success: false, summary: 'Sync failed: $msg');
     }
+    if (!outcome.success && looksLikeQuotaMessage(outcome.summary)) _pausedUntil = nowMs() + quotaPauseMs;
     lastOutcome.value = outcome;
     return outcome;
   }

@@ -16,6 +16,7 @@ import '../sync/sync_repository.dart';
 import '../sync/sync_types.dart';
 import '../theme/theme_manager.dart';
 import '../utils/loc.dart';
+import 'inst_branch_records.dart';
 import 'inst_models.dart';
 import 'inst_plan_repository.dart';
 import 'inst_purchase_repository.dart';
@@ -278,6 +279,9 @@ class InstBranchRepository {
     if (b case final BranchSharing api) return api;
     throw ArgumentError(Loc.t('Cloud sync is not ready.', 'کلاؤڈ سنک تیار نہیں۔'));
   }
+
+  /// Branch record screen (inst_branch_records.dart) ke liye.
+  Future<BranchSharing> api() => _api();
 
   /// Permission denied ka saaf paighaam (owner / rules).
   String explain(Object e) {
@@ -620,6 +624,15 @@ class _InstBranchesScreenState extends State<InstBranchesScreen> {
       );
 
   Widget _card(AppPalette p, BranchSummary b, {bool total = false}) {
+    if (total) return _cardBody(p, b, total: true);
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => InstBranchRecordsScreen(branch: b.branchId))),
+      child: _cardBody(p, b),
+    );
+  }
+
+  Widget _cardBody(AppPalette p, BranchSummary b, {bool total = false}) {
     final now = DateTime.now().millisecondsSinceEpoch;
     final stale = !total && now - b.at > 24 * 3600 * 1000;
     return Container(
@@ -650,6 +663,11 @@ class _InstBranchesScreenState extends State<InstBranchesScreen> {
         _row(p, Loc.t('Stock', 'اسٹاک'), '${b.itemsInStock} • ${instRs(b.stockCostValue)}'),
         _row(p, Loc.t('Supplier payable', 'سپلائر کو دینا'), instRs(b.payable), color: b.payable > 0 ? p.orange : null),
         _row(p, Loc.t('Customers', 'کسٹمرز'), '${b.customers}'),
+        if (!total)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Text('${Loc.t('Open records', 'ریکارڈ کھولیں')} ›', style: TextStyle(color: p.teal, fontSize: 12, fontWeight: FontWeight.w600)),
+          ),
         if (stale)
           Padding(
             padding: const EdgeInsets.only(top: 6),

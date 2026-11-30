@@ -8,6 +8,7 @@ import '../services/demo_mode.dart';
 import 'clock_check.dart';
 import 'cloud_config_store.dart';
 import 'sync_queue_dao.dart';
+import 'sync_pull_plan.dart' show syncPullFullOverlap;
 import 'sync_types.dart';
 
 /// Kotlin `SyncRepository.kt` — SyncApi (Firestore) ko local DB se jorta hai.
@@ -142,6 +143,21 @@ class SyncRepository {
     var failed = 0;
     String? pushBlocked; // server ne push rad kiya (permission denied) — retryCount nahi barhta
 
+    // ---- 0. PRE-FLIGHT (1 read) ----
+    // Firebase ki roz ki muft hadd (50K reads) khatam ho to push ki transactions shuru hi na karo: Android par quota
+    // ki ghalti transaction ke andar app gira deti thi. Saath heartbeat yaad (apne push ke baad bekar poori pull na ho).
+    final hbApi = api is SyncHeartbeat ? api as SyncHeartbeat : null;
+    String? hbBefore;
+    if (hbApi != null) {
+      try {
+        hbBefore = await hbApi.readHeartbeat().timeout(const Duration(seconds: 20));
+      } catch (e) {
+        if (looksLikeQuotaMessage('$e')) {
+          return SyncResult(pushedCount: 0, failedCount: 0, pulledOk: false, error: quotaExhaustedMessage);
+        }
+      }
+    }
+
     // ---- 1. PUSH ----
     // Pehle quota ki wajah se stuck hui entries wapas pending (quota reset ho chuka ho sakta hai).
     await queue.resetQuotaStuck();
@@ -184,11 +200,19 @@ class SyncRepository {
       }
     }
 
-    final hbApi = api is SyncHeartbeat ? api as SyncHeartbeat : null;
     if (pushed > 0 && hbApi != null) {
       // Doosre devices ko batao ke naya data aaya (na ho saka to wo ghante wali poori pull mein le lenge).
       try {
         await hbApi.bumpHeartbeat().timeout(const Duration(seconds: 15));
+        // READS FIX: push se pehle heartbeat wahi tha jo humne aakhri pull par dekha (kisi aur ne kuch nahi badla)
+        // => naya heartbeat sirf humara apna hai; use "dekha hua" maan lo, taake apne hi data ki poori pull
+        // (43 collections) na ho. Beech mein kisi aur ka badlao ghante wali poori pull (overlap ke saath) le aati hai.
+        final p0 = await SharedPreferences.getInstance();
+        final stored = p0.getString(prefsLastHeartbeat);
+        if (hbBefore != null && hbBefore.isNotEmpty && stored != null && hbBefore == stored) {
+          final mine = await hbApi.readHeartbeat().timeout(const Duration(seconds: 15));
+          if (mine.isNotEmpty) await p0.setString(prefsLastHeartbeat, mine);
+        }
       } catch (_) {}
     }
 
@@ -222,6 +246,9 @@ class SyncRepository {
     }
 
     final pullStartedAt = nowMs();
+    // READS FIX: paise / stock wali collections ka 1 ghante ka overlap har sync par woh ghante bhar ke sab docs
+    // dobara parhta tha (bar bar sync = hazaron reads). Ab bara overlap sirf ghante wali poori pull / pehli pull par.
+    syncPullFullOverlap = since <= 0 || sinceFull < 0 || sinceFull >= fullPullEveryMs;
     final PullResult changes;
     try {
       // PC (REST) mein har collection ki alag HTTP query — kamzor internet par zyada waqt; mobile 90 sec.

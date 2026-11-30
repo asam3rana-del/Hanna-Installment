@@ -72,6 +72,12 @@ class HeartbeatFake extends FakeBackend implements SyncHeartbeat {
   Future<void> bumpHeartbeat() async => hb = '${hb}x';
 }
 
+/// Firebase ki roz ki hadd khatam: heartbeat parhte hi resource-exhausted.
+class QuotaHeartbeatFake extends HeartbeatFake {
+  @override
+  Future<String> readHeartbeat() async => throw Exception('[cloud_firestore/resource-exhausted] Quota exceeded.');
+}
+
 Future<Database> _memDb() async {
   final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
   await db.execute('''
@@ -232,8 +238,11 @@ void main() {
       await SyncRepository.syncNow();
       expect(fake.pulls, 2);
       await q.enqueue(_e('mine'));
-      await SyncRepository.syncNow(); // apna push => heartbeat badla => pull
+      await SyncRepository.syncNow(); // apna push => heartbeat sirf humne badla => apne data ki poori pull NAHI (reads)
       expect(fake.pushed, ['mine']);
+      expect(fake.pulls, 2);
+      fake.hb = '${fake.hb}-other'; // ab doosre device ne push kiya => pull
+      await SyncRepository.syncNow();
       expect(fake.pulls, 3);
       SyncRepository.forceNextPull = true;
       await SyncRepository.syncNow();
@@ -241,6 +250,16 @@ void main() {
       fake.readFails = true; // rules mein branch_sync nahi => hamesha pull
       await SyncRepository.syncNow();
       expect(fake.pulls, 5);
+    });
+
+    test('quota khatam (pre-flight) => push ki koshish hi nahi, saaf paighaam', () async {
+      await q.enqueue(_e('a'));
+      final fake = QuotaHeartbeatFake();
+      SyncRepository.backend = fake;
+      final r = await SyncRepository.syncNow();
+      expect(fake.pushed, isEmpty);
+      expect(r.pulledOk, isFalse);
+      expect(r.error, quotaExhaustedMessage);
     });
 
     test('heartbeat: ghanta guzar jaye to wahi heartbeat hone par bhi poori pull', () async {

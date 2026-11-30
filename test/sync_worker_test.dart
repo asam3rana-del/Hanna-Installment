@@ -24,6 +24,7 @@ void main() {
     w.cancelPeriodic();
     w.isOnline = () async => online;
     w.nowMs = () => DateTime.now().millisecondsSinceEpoch;
+    w.resetGuardsForTest();
     w.runSync = () async {
       runs++;
       final g = gate;
