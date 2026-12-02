@@ -54,6 +54,43 @@
 | 20 | "Do device sync / backup-restore" | ✅ Code + 🟦 device | `test_migration/two_device_sync_test.dart`, `test_migration/backup_restore_drill_test.dart`, `test/backup_test.dart`. **Owner:** asli do phone par ek dafa (`docs/DEVICE_TEST_SHEET.md`). |
 | 21 | "Branches" | ✅ | `docs/CLOUD_SYNC_SETUP.md`; owner dashboard + stock transfer `lib/installment/inst_branches.dart`; owner ka doosri branch ka record (sirf parhna) `lib/installment/inst_branch_records.dart`; tests `test/branches_test.dart`, `firebase/rules-tests/branches_transfer.test.js` (owner parh sake, likh / mita na sake). |
 
+## D2. Reports / update (2 Dec 2026)
+
+| # | Cheez | Halat | Saboot |
+|---|---|---|---|
+| 22 | Rozana / mahana khulasa | ✅ | `lib/installment/inst_summary.dart` (sale, aamad naqd / bank, chhoot, kharche, khareedari, munafa; mahine mein din war; WhatsApp / copy). Home + Reports se. Test `test/summary_test.dart`. Sirf local DB — koi cloud read nahi. |
+| 23 | Update download toot jaye / app band ho jaye | ✅ | `lib/installment/inst_update.dart`: `.part` file + HTTP Range (redirect par bhi), 30s stall = dobara, 40 koshishen (5s→60s), pending update `SharedPreferences` mein — app dobara khulte hi `resumePending` wahin se; tayyar file SHA-256 ke baad install. Test `test/installment_update_test.dart`. |
+
+## D3. Gehra jaiza — 2 Dec 2026
+
+**Is jaize mein theek kiya:**
+- Rozana khulasa: naqd sale baad mein wapas ho to purane din ki report badal jati thi => ab sale apne din par, wapsi ki
+  raqam wapsi ke din "kharch" mein (`inst_summary.dart` `refunds`; test `summary_test.dart`).
+- PC update peeche se poora hone par seedha install ho kar app band kar deta (adhoora form ja sakta) => ab "Abhi install /
+  Baad mein" (`inst_update.dart` `_installWindows`).
+- Har sync par heartbeat 2 dafa parha jata => pre-flight wala dobara istemal (1 read / sync kam) (`sync_repository.dart` `hbKnown`).
+- Chalti branch ka Branch Code badalna (30 Nov ka "permission denied" yahi tha) => saaf warning, "Purana code rakhein"
+  pehla button (`lib/widgets/sync_section.dart`).
+
+**Khule khatre (faisla / maalik):**
+| Khatra | Asar | Mashwara |
+|---|---|---|
+| ~~KYC / dastakhat / anguthe ki tasveerein backup mein nahi~~ ✅ 2 Dec | "Backup Now" (aur restore ka safety backup) ab tasveerein bhi rakhta hai: snapshot DB ke andar table `_hanna_backup_files` (live DB mein nahi), restore par folder mein wapas (`lib/backup/backup_photos.dart`; test `test/backup_photos_test.dart`). Had 60 MB (backup poori file memory mein encrypt hoti hai) — naye pehle, baqi cloud sync mein. Khud-ba-khud wale backups jaan boojh kar bina tasveer (phone na bhare). | Hafte mein ek dafa "Backup Now" kar ke file Drive / WhatsApp / PC par bhejein |
+| ~~Do offline devices ek hi qist alag alag lein~~ ✅ 2 Dec (pakar) | Dono entries sync ho jati hain (offline rokna mumkin nahi), lekin ab **"Dohri Wasooli Jaanch"** (Home → More aur Reports, sirf manager) pichle 60 din mein ek plan + ek raqam + 12 ghante + mukhtalif device ya staff wale jore dikhati hai; plan khol kar ghalat delete, ya "Dono sahi". Sab local DB se, 0 cloud read (`lib/installment/inst_duplicate_check.dart` `findSuspectDuplicates`; test `test/duplicate_check_test.dart`) | Hafte mein ek dafa jaanch kholein |
+| Apne push ke baad heartbeat "dekha hua" maanna — beech mein doosre device ka badlao | Woh badlao zyada se zyada 1 ghanta der se (ghante wali poori pull) | Theek; "Sync Now" foran poori pull karta hai |
+| Owner har branch ka record parh sakta hai (staff `users` samait) | Maalik ke liye theek; owner phone kho jaye to khatra | `owner` sirf maalik ke phone par; phone kho jaye to `branch_members` se document mita dein |
+| Firebase muft hadd (50K reads / din) bari ya kai device wali dukaan par | Hadd khatam => us din sync band (ab crash nahi) | Blaze + budget alert; usage hafte mein ek dafa dekhein |
+| ~~GitHub Actions: Node 20 / setup-java v4 warnings~~ ✅ 2 Dec | Sab workflows: checkout@v5, setup-java@v5, setup-node@v5, upload / download-artifact@v7 (Node 24) | `build.yml` GitHub par haath se paste |
+| ~~Phone ke backups kabhi nahi mitte~~ ✅ 2 Dec | `BackupHelper.pruneLocalBackups`: naye 10 aam + 3 tasveer wale (`_photos`) rakhta, baqi mitata; bina tareekh wali file kabhi nahi. Test `test/backup_prune_test.dart` | — |
+
+## D4. Aakhri kaam — 2 Dec 2026
+
+| Kaam | Saboot |
+|---|---|
+| **Bug:** stock transfer wala item (`transferred`) doosre device par sync hote hi `in_stock` ban jata (status whitelist mein nahi tha) | `lib/installment/inst_sync.dart` apply whitelist mein `transferred`; test `test/installment_sync_test.dart` (round trip) |
+| Owner "Sab Branchein" mein IMEI / serial se talash (sirf usi item ke docs parhe jate hain) | Item payload mein `imeiList` (bare harf, bina space); purane items ek dafa khud dobara bheje jate hain (`InstSync.backfillItemKeys`, `settings_sync.dart` afterSync); query `imeiList array-contains` (SDK + REST); index `inst_items (branchId, imeiList CONTAINS)` `firebase/firestore.indexes.json`; tests `test/branches_test.dart`, `test/installment_sync_test.dart` |
+| Dohri wasooli ki jaanch | Upar D3 dekhein |
+
 ## E. Sirf maalik ke kaam (code nahi)
 - Har release: GitHub Actions **Build** green (Analyze + Test samait).
 - Asli APK purani app ke upar phone par; do device sync; backup ek phone se doosre par restore.

@@ -1,12 +1,14 @@
 import 'dart:io' show Platform;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../db/app_database.dart';
 import '../db/maintenance_sync.dart';
 import '../db/party_repository.dart';
 import '../installment/inst_branches.dart';
+import '../installment/inst_sync.dart';
 import '../utils/loc.dart';
 import 'branch_config_store.dart';
 import 'cloud_config_store.dart';
@@ -397,5 +399,16 @@ void installSyncWiring() {
   };
   SyncQueueHelper.onQueued = () => SyncWorker.instance.triggerNow();
   // Branch ka khulasa (maalik ka dashboard) — har 10 min mein zyada se zyada ek dafa.
-  SyncRepository.afterSync = () => InstBranchRepository.instance.publishSummary();
+  SyncRepository.afterSync = () async {
+    // Ek dafa: purane items par IMEI search ki keys (naye items khud le jate hain).
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool(InstSync.itemKeysPrefKey) ?? false)) {
+        final db = await AppDatabase.instance.database;
+        await db.transaction((txn) => InstSync.backfillItemKeys(txn));
+        await prefs.setBool(InstSync.itemKeysPrefKey, true);
+      }
+    } catch (_) {}
+    await InstBranchRepository.instance.publishSummary();
+  };
 }

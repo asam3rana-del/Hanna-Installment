@@ -331,7 +331,10 @@ class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
     await _readyOrThrow();
     final docs = await _fs.query(collection, [
       RestFilter('branchId', 'EQUAL', branch),
-      for (final e in where.entries) RestFilter(e.key, 'EQUAL', e.value),
+      for (final e in where.entries)
+        e.key.endsWith('[]')
+            ? RestFilter(e.key.substring(0, e.key.length - 2), 'ARRAY_CONTAINS', e.value)
+            : RestFilter(e.key, 'EQUAL', e.value),
     ], limit: limit);
     return [for (final d in docs) {...?d.data(), 'id': d.id}];
   }

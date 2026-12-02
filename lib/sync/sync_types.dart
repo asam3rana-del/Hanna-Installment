@@ -123,6 +123,7 @@ abstract class BranchSharing {
   Future<bool> setTransferStatus(String id, String to, Map<String, Object?> extra);
 
   /// Maalik: kisi bhi branch ke records SIRF PARHNA (`branchId == branch` + [where] ki barabari, zyada se zyada [limit]).
+  /// [where] ki key `[]` par khatam ho (maslan `imeiList[]`) to woh list-field mein shamil hone ki shart (array-contains).
   /// Rules mein `owner: true` zaroori — warna permission denied.
   Future<List<Map<String, Object?>>> branchDocs(String collection, String branch,
       {Map<String, Object?> where = const {}, int limit = 300});

@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../backup/backup_export.dart';
 import '../backup/backup_helper.dart';
+import '../backup/backup_photos.dart';
 import '../backup/backup_password_store.dart';
 import '../backup/offsite_backup.dart';
 import '../services/session.dart';
@@ -226,14 +227,19 @@ class _BackupBodyState extends State<_BackupBody> {
     if (!_isAdmin) return;
     if (!await _confirmPasswordWritten()) return;
     setState(() => _busy = true);
-    final f = await BackupHelper.backupNow();
+    final f = await BackupHelper.backupNow(withPhotos: true);
     if (!mounted) return;
     setState(() => _busy = false);
     if (f == null) {
       _toast('${Loc.t('Backup failed', 'بیک اپ ناکام')}: ${BackupHelper.lastError ?? Loc.t('database not found', 'ڈیٹا بیس نہیں ملا')}');
       return;
     }
-    _toast('${Loc.t('Backup saved', 'بیک اپ محفوظ')}: ${p.basename(f.path)}');
+    final ph = BackupHelper.lastPhotos;
+    final skipped = BackupPhotos.lastSkipped;
+    _toast('${Loc.t('Backup saved', 'بیک اپ محفوظ')}: ${p.basename(f.path)}'
+        '${ph > 0 ? ' • ${Loc.t('photos', 'تصویریں')}: $ph' : ''}'
+        '${ph < 0 ? ' • ${Loc.t('photos could not be added', 'تصویریں شامل نہ ہو سکیں')}' : ''}'
+        '${skipped > 0 ? ' • ${Loc.t('$skipped older photos left out (size) — they stay in cloud sync', '$skipped پرانی تصویریں (سائز) شامل نہیں — کلاؤڈ سنک میں ہیں')}' : ''}');
     await _loadBackups();
   }
 

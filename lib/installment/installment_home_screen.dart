@@ -22,6 +22,8 @@ import 'inst_plan_repository.dart';
 import 'inst_branches.dart';
 import 'inst_plan_qr.dart';
 import 'inst_stock_count.dart';
+import 'inst_duplicate_check.dart';
+import 'inst_summary.dart';
 import 'inst_plans_screen.dart';
 import 'inst_purchase_repository.dart';
 import 'inst_purchase_screens.dart';
@@ -534,8 +536,13 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
           () => _push(const InstCategoriesScreen())),
       _Tile(Icons.storefront_outlined, Loc.t('Shop tools', 'دکان کے ٹولز'), Loc.t('Cash, expenses, staff, rent, bills', 'کیش، خرچے، اسٹاف، کرایہ، بل'), p.orange,
           () => _push(const InstShopToolsScreen())),
+      _Tile(Icons.summarize_outlined, Loc.t('Daily / Monthly Summary', 'روزانہ / ماہانہ خلاصہ'), Loc.t('Sale, money in, expense', 'سیل، آمد، خرچ'), p.navy,
+          () => _push(const InstSummaryScreen())),
       _Tile(Icons.fact_check_outlined, Loc.t('Stock Count', 'اسٹاک گنتی'), Loc.t('Physical check: scan / tick pieces', 'اصل گنتی: پیس اسکین / نشان'), p.teal,
           () => _push(const InstStockCountScreen())),
+      if (mgr)
+        _Tile(Icons.content_copy_outlined, Loc.t('Double Collection Check', 'دوہری وصولی جانچ'), Loc.t('Same qist taken twice', 'ایک قسط دو دفعہ'), p.red,
+            () => _push(const InstDuplicateCheckScreen())),
       if (mgr)
         _Tile(Icons.swap_horiz, Loc.t('Stock Transfer', 'اسٹاک ٹرانسفر'), Loc.t('Send / receive between branches', 'برانچوں میں بھیجیں / وصول'), p.purple,
             () => _push(const InstTransfersScreen())),

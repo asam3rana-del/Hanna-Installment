@@ -189,6 +189,8 @@ class InstUpdate {
     final cur = currentBuild;
     if (cur <= 0 || _showing) return;
     try {
+      // Pichhla update adhoora pada hai => wahin se (6 ghante ka intezar nahi).
+      if (await resumePending(context)) return;
       final prefs = await SharedPreferences.getInstance();
       final last = prefs.getInt(_kLast) ?? 0;
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -375,73 +377,267 @@ class InstUpdate {
     } catch (_) {}
   }
 
-  /// Update file app ke apne temp folder mein download — screen se azad (back / doosri app par bhi chalta rahe;
-  /// Android par app ko SyncKeepAlive ki foreground service zinda rakhti hai). SHA-256 mile to milao.
-  /// Kamyab => file; Cancel => null; ghalti => throw.
-  static Future<File?> _download(BuildContext context, UpdateInfo info, String fileName) async {
+  // ---------------------------------------------------------------- resumable download
+  //
+  // Update ka download ab TOOTTA nahi: file app ke apne (mustaqil) folder `updates/` mein `<naam>.part` ban kar
+  // likhti hai. Internet chala jaye / ruk jaye / server jawab na de => thori der ruk kar wahin se (HTTP Range)
+  // dobara; app band ho jaye ya phone restart => agli dafa app khulte hi wahin se. Poori hone par SHA-256 milta hai.
+
+  static const _kPending = 'inst_update_pending';
+
+  /// Ek download mein zyada se zyada itni koshishen (har koshish ke beech 5s → 60s intezar); phir agli dafa app
+  /// khulne par wahin se.
+  static const maxAttempts = 40;
+
+  /// Android: app ka cache folder (installer ko file dene wala FileProvider yahi folder jaanta hai; app restart par
+  /// bhi rehta hai). PC: app ka support folder `updates/`.
+  static Future<Directory> _updatesDir() async {
+    if (!kIsWeb && Platform.isAndroid) return getTemporaryDirectory();
+    final base = await getApplicationSupportDirectory();
+    final d = Directory('${base.path}${Platform.pathSeparator}updates');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// Sirf apni update files (cache folder mein aur cheezen bhi hoti hain).
+  static bool _isUpdateFile(String path) {
+    final n = path.split(Platform.pathSeparator).last;
+    return n.startsWith('hanna-update-') || n.startsWith('Hanna-Installment-Setup-');
+  }
+
+  static Map<String, Object?> _infoJson(UpdateInfo i, String fileName) =>
+      {'version': i.version, 'build': i.build, 'url': i.url, 'notes': i.notes, 'min_build': i.minBuild, 'sha256': i.sha256, 'file': fileName};
+
+  static Future<void> _savePending(UpdateInfo info, String fileName) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kPending, jsonEncode(_infoJson(info, fileName)));
+    // Purane builds ki adhoori / poori files saaf.
+    try {
+      for (final f in (await _updatesDir()).listSync()) {
+        if (f is File && _isUpdateFile(f.path) && !f.path.contains(fileName)) f.deleteSync();
+      }
+    } catch (_) {}
+  }
+
+  static Future<(UpdateInfo, String)?> _loadPending() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString(_kPending);
+      if (raw == null || raw.isEmpty) return null;
+      final m = jsonDecode(raw) as Map;
+      final info = UpdateInfo(
+        version: '${m['version'] ?? ''}',
+        build: (m['build'] as num).toInt(),
+        url: '${m['url']}',
+        notes: '${m['notes'] ?? ''}',
+        minBuild: (m['min_build'] as num?)?.toInt() ?? 0,
+        sha256: '${m['sha256'] ?? ''}',
+      );
+      final file = '${m['file'] ?? ''}';
+      if (file.isEmpty || !info.url.startsWith('https://')) return null;
+      return (info, file);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _clearPending() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.remove(_kPending);
+      final d = await _updatesDir();
+      for (final f in d.listSync()) {
+        if (f is File && _isUpdateFile(f.path)) f.deleteSync();
+      }
+    } catch (_) {}
+  }
+
+  /// Kaun si ghalti par dobara koshish (internet / server waqti). 404 / sha ghalat par nahi.
+  static bool retryable(Object e) {
+    if (e is _HttpStatus) return e.code == 408 || e.code == 429 || e.code >= 500;
+    return e is SocketException || e is TimeoutException || e is HttpException || e is HandshakeException || e is OSError;
+  }
+
+  /// PURE (test): `Content-Range: bytes 100-999/1000` => 1000.
+  static int? totalFromContentRange(String? v) {
+    if (v == null) return null;
+    final m = RegExp(r'/(\d+)\s*$').firstMatch(v);
+    return m == null ? null : int.tryParse(m.group(1)!);
+  }
+
+  /// PURE (test): koshish [attempt] (1, 2, ...) ke baad intezar: 5, 10, 20, 40, 60, 60... second.
+  static Duration retryDelay(int attempt) {
+    final s = 5 * (1 << (attempt - 1).clamp(0, 4));
+    return Duration(seconds: s > 60 ? 60 : s);
+  }
+
+  /// Ek koshish: [part] ke aage se (Range) likho. true = poori; false = cancel; ghalti = throw.
+  static Future<bool> _fetchInto(File part, UpdateInfo info) async {
+    final have = await part.exists() ? await part.length() : 0;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..idleTimeout = const Duration(seconds: 15);
+    try {
+      // Redirect khud (GitHub release => CDN): har qadam par Range dobara lagana zaroori.
+      var uri = Uri.parse(info.url);
+      HttpClientResponse res;
+      var hops = 0;
+      while (true) {
+        final req = await client.getUrl(uri);
+        req.followRedirects = false;
+        if (have > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
+        res = await req.close().timeout(const Duration(seconds: 30));
+        if (res.isRedirect && hops < 6) {
+          final loc = res.headers.value(HttpHeaders.locationHeader);
+          await res.drain<void>();
+          if (loc == null) throw const HttpException('redirect without location');
+          uri = uri.resolve(loc);
+          hops++;
+          continue;
+        }
+        break;
+      }
+      int start;
+      int total;
+      if (res.statusCode == 206) {
+        start = have;
+        total = totalFromContentRange(res.headers.value(HttpHeaders.contentRangeHeader)) ??
+            (res.contentLength > 0 ? have + res.contentLength : -1);
+      } else if (res.statusCode == 200) {
+        start = 0; // server ne Range nahi maana: shuru se
+        total = res.contentLength;
+      } else if (res.statusCode == 416 && have > 0) {
+        await res.drain<void>();
+        return true; // pehle hi poori
+      } else {
+        await res.drain<void>();
+        throw _HttpStatus(res.statusCode);
+      }
+      final raf = await part.open(mode: start == 0 ? FileMode.write : FileMode.append);
+      var got = start;
+      var lastPct = -1;
+      try {
+        // 30 sec tak ek byte bhi na aaye => ruka hua samjho (dobara koshish).
+        await for (final chunk in res.timeout(const Duration(seconds: 30))) {
+          if (_cancel) return false;
+          await raf.writeFrom(chunk);
+          got += chunk.length;
+          if (total > 0) {
+            downloading.value = got / total;
+            final pct = got * 100 ~/ total;
+            if (pct >= lastPct + 5) {
+              lastPct = pct;
+              await _notify(Loc.t('Downloading update...', 'اپڈیٹ ڈاؤن لوڈ ہو رہا ہے...'), '$pct%', percent: pct);
+            }
+          }
+        }
+      } finally {
+        await raf.close();
+      }
+      if (total > 0 && got < total) throw const HttpException('Download incomplete (internet dropped)');
+      return true;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<bool> _verify(File f, UpdateInfo info) async {
+    if (info.sha256.isEmpty) return await f.length() > 0;
+    final d = await crypto.sha256.bind(f.openRead()).first;
+    return d.toString() == info.sha256;
+  }
+
+  /// Update file `updates/` folder mein — screen se azad (back / doosri app / internet ka jana: wahin se dobara).
+  /// Kamyab => file; Cancel => null; ghalti => throw (adhoori file + yaad rehti hai: agli dafa wahin se).
+  static Future<File?> _download(BuildContext? context, UpdateInfo info, String fileName, {bool withProgress = true}) async {
     _cancel = false;
     downloading.value = 0;
-    _showProgress(context);
+    if (withProgress && context != null && context.mounted) _showProgress(context);
     await _notify(Loc.t('Downloading update...', 'اپڈیٹ ڈاؤن لوڈ ہو رہا ہے...'), '${AppInfo.appName} build ${info.build}', percent: 0);
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    await _savePending(info, fileName);
     try {
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}${Platform.pathSeparator}$fileName');
-      final req = await client.getUrl(Uri.parse(info.url));
-      final res = await req.close();
-      if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
-      final total = res.contentLength;
-      final sink = file.openWrite();
-      var got = 0;
-      var lastPct = -1;
-      final hashSink = _DigestSink();
-      final hasher = crypto.sha256.startChunkedConversion(hashSink);
-      await for (final chunk in res) {
-        if (_cancel) break;
-        sink.add(chunk);
-        hasher.add(chunk);
-        got += chunk.length;
-        if (total > 0) {
-          downloading.value = got / total;
-          final pct = (got * 100 ~/ total);
-          if (pct >= lastPct + 5) {
-            lastPct = pct;
-            await _notify(Loc.t('Downloading update...', 'اپڈیٹ ڈاؤن لوڈ ہو رہا ہے...'), '$pct%', percent: pct);
+      final dir = await _updatesDir();
+      final done = File('${dir.path}${Platform.pathSeparator}$fileName');
+      final part = File('${done.path}.part');
+      if (await done.exists()) {
+        if (await _verify(done, info)) return done;
+        await done.delete();
+      }
+      var attempt = 0;
+      while (true) {
+        if (_cancel) {
+          await _clearPending();
+          await _clearNotify();
+          return null;
+        }
+        try {
+          final ok = await _fetchInto(part, info);
+          if (!ok) {
+            await _clearPending();
+            await _clearNotify();
+            return null;
+          }
+          break;
+        } catch (e) {
+          if (!retryable(e) || attempt >= maxAttempts) rethrow;
+          attempt++;
+          final wait = retryDelay(attempt);
+          await _notify(Loc.t('Update paused — internet issue', 'اپڈیٹ رکا — انٹرنیٹ کا مسئلہ'),
+              Loc.t('Will continue from where it stopped (try $attempt)...', 'جہاں رکا وہیں سے دوبارہ (کوشش $attempt)...'),
+              percent: ((downloading.value ?? 0) * 100).round());
+          // Intezar (cancel par foran bahar).
+          for (var i = 0; i < wait.inSeconds && !_cancel; i++) {
+            await Future<void>.delayed(const Duration(seconds: 1));
           }
         }
       }
-      await sink.close();
-      hasher.close();
-      if (_cancel) {
-        try {
-          await file.delete();
-        } catch (_) {}
-        await _clearNotify();
-        return null;
-      }
-      if (total > 0 && got != total) {
-        try {
-          await file.delete();
-        } catch (_) {}
-        throw const HttpException('Download incomplete (internet dropped)');
-      }
-      if (info.sha256.isNotEmpty && hashSink.value?.toString() != info.sha256) {
-        try {
-          await file.delete();
-        } catch (_) {}
+      await part.rename(done.path);
+      if (!await _verify(done, info)) {
+        await _clearPending();
         throw const FormatException('Downloaded file does not match (sha256) — not installed.');
       }
-      return file;
+      return done;
     } catch (_) {
-      await _clearNotify();
+      await _notify(Loc.t('Update paused', 'اپڈیٹ رکا ہوا'),
+          Loc.t('Open the app — it continues from where it stopped.', 'ایپ کھولیں — جہاں رکا تھا وہیں سے چلے گا۔'));
       rethrow;
     } finally {
-      client.close(force: true);
       downloading.value = null;
     }
   }
 
+  /// App khulne par: pichhla update adhoora / tayyar pada hai? To wahin se (dialog ke baghair) aur tayyar ho to install.
+  /// true = sambhal liya (naya check na karo).
+  static Future<bool> resumePending(BuildContext context) async {
+    if (busy) return true;
+    final pend = await _loadPending();
+    if (pend == null) return false;
+    final (info, fileName) = pend;
+    if (info.build <= currentBuild) {
+      await _clearPending(); // update lag chuka
+      return false;
+    }
+    if (!context.mounted) return true;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(Loc.t('Continuing the update download from where it stopped...', 'اپڈیٹ ڈاؤن لوڈ جہاں رکا تھا وہیں سے جاری...'))));
+    if (!kIsWeb && Platform.isWindows) {
+      await _installWindows(context, info, fileName: fileName, withProgress: false);
+    } else if (!kIsWeb && Platform.isAndroid) {
+      await _installAndroid(context, info, fileName: fileName, withProgress: false);
+    }
+    return true;
+  }
+
   static Future<void> _failed(BuildContext context, UpdateInfo info, Object e) async {
+    // Internet ki wajah se ruka: browser mat kholo — agli dafa app khulne par wahin se chalega.
+    if (retryable(e)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(Loc.t('Update paused (internet). It will continue from where it stopped when you open the app again.',
+                'اپڈیٹ رکا (انٹرنیٹ)۔ ایپ دوبارہ کھولنے پر جہاں رکا وہیں سے چلے گا۔'))));
+      }
+      return;
+    }
     if (!context.mounted) {
       await _notify(Loc.t('Update failed', 'اپڈیٹ ناکام'), Loc.t('Open the app and try again.', 'ایپ کھول کر دوبارہ کوشش کریں۔'));
       return;
@@ -454,10 +650,32 @@ class InstUpdate {
   /// PC auto-update: Setup.exe temp mein (progress ke saath), SHA-256 mile to milao, phir chup chaap install
   /// (`/VERYSILENT`) — installer purani app band karta hai, nayi files lagata hai aur app dobara kholta hai.
   /// Data (AppData / Documents) aur license wahi rehte hain.
-  static Future<void> _installWindows(BuildContext context, UpdateInfo info) async {
+  static Future<void> _installWindows(BuildContext context, UpdateInfo info, {String? fileName, bool withProgress = true}) async {
     try {
-      final file = await _download(context, info, 'Hanna-Installment-Setup-${info.build}.exe');
+      final file = await _download(context, info, fileName ?? 'Hanna-Installment-Setup-${info.build}.exe', withProgress: withProgress);
       if (file == null) return;
+      // Peeche se (app dobara khulne par) poora hua: install se pehle poochho — PC par installer app band karta hai,
+      // kisi ka adhoora kaam (form) na jaye.
+      if (!withProgress) {
+        if (!context.mounted) return;
+        final ok = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: Text(Loc.t('Update ready', 'اپڈیٹ تیار')),
+            content: Text(Loc.t('Build ${info.build} is downloaded. Install now? The app will close and reopen.',
+                'بلڈ ${info.build} ڈاؤن لوڈ ہو گیا۔ ابھی انسٹال کریں؟ ایپ بند ہو کر دوبارہ کھلے گی۔')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(Loc.t('Later', 'بعد میں'))),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(Loc.t('Install now', 'ابھی انسٹال'))),
+            ],
+          ),
+        );
+        if (ok != true) return; // file + pending rehte hain: agli dafa phir poochega
+      }
+      // Installer chalne se pehle "pending" saaf (nayi app khulne par dobara na chale; build bhi barabar ho jayega).
+      final p = await SharedPreferences.getInstance();
+      await p.remove(_kPending);
       await Process.start(
         file.path,
         ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/RESTARTAPPLICATIONS'],
@@ -473,16 +691,10 @@ class InstUpdate {
   /// parda. User beech mein back kare / doosri app khole to download chalta rehta hai; tayyar hone par app saamne
   /// ho to foran installer, warna notification "install ke liye dabayein" aur app khulte hi installer.
   /// Android bina tasdeeq ke install nahi karne deta — aakhir mein ek "Update" dabana zaroori hai.
-  static Future<void> _installAndroid(BuildContext context, UpdateInfo info) async {
+  static Future<void> _installAndroid(BuildContext context, UpdateInfo info, {String? fileName, bool withProgress = true}) async {
     _lifecycle ??= _UpdateLifecycle()..attach();
     try {
-      try {
-        final dir = await getTemporaryDirectory();
-        for (final f in dir.listSync()) {
-          if (f is File && f.path.endsWith('.apk') && f.path.contains('hanna-update-')) f.deleteSync();
-        }
-      } catch (_) {}
-      final file = await _download(context, info, 'hanna-update-${info.build}.apk');
+      final file = await _download(context, info, fileName ?? 'hanna-update-${info.build}.apk', withProgress: withProgress);
       if (file == null) return;
       final front = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
       if (front) {
@@ -524,10 +736,9 @@ class _UpdateLifecycle with WidgetsBindingObserver {
   }
 }
 
-class _DigestSink implements Sink<crypto.Digest> {
-  crypto.Digest? value;
+class _HttpStatus implements Exception {
+  final int code;
+  const _HttpStatus(this.code);
   @override
-  void add(crypto.Digest data) => value = data;
-  @override
-  void close() {}
+  String toString() => 'HTTP $code';
 }

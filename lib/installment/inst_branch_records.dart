@@ -135,15 +135,20 @@ List<String> branchScheduleState(BranchPlanRow plan, double installmentsPaid, in
 
 // ------------------------------------------------------------------ search (pure)
 
-enum BranchSearchKind { plan, phone, cnic, name, tooShort }
+enum BranchSearchKind { plan, phone, cnic, imei, name, tooShort }
 
-/// Kya likha hai: plan no. (Q-...), CNIC (13 hindse), phone (7+ hindse) ya naam (2+ harf).
+/// Kya likha hai: plan no. (Q-...), CNIC (13 hindse), IMEI (14+ hindse) / serial (harf + hindse, bina space),
+/// phone (7+ hindse) ya naam (2+ harf).
 BranchSearchKind branchSearchKind(String raw) {
   final q = raw.trim();
   if (planNoFromScan(q) != null) return BranchSearchKind.plan;
   final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
   final mostlyDigits = q.isNotEmpty && RegExp(r'^[0-9+\-\s]+$').hasMatch(q);
   if (mostlyDigits && digits.length == 13) return BranchSearchKind.cnic;
+  if (mostlyDigits && !q.startsWith('+') && digits.length >= 14) return BranchSearchKind.imei;
+  if (q.length >= 5 && !q.contains(' ') && RegExp(r'[A-Za-z]').hasMatch(q) && RegExp(r'[0-9]').hasMatch(q)) {
+    return BranchSearchKind.imei; // serial (R58M12AB...)
+  }
   if (mostlyDigits && digits.length >= 7) return BranchSearchKind.phone;
   if (q.length >= 2 && !mostlyDigits) return BranchSearchKind.name;
   return BranchSearchKind.tooShort;
@@ -239,8 +244,8 @@ class _InstBranchRecordsScreenState extends State<InstBranchRecordsScreen> {
     final q = _q.text.trim();
     final kind = branchSearchKind(q);
     if (kind == BranchSearchKind.tooShort) {
-      instToast(context, Loc.t('Type a plan no., phone, CNIC or at least 2 letters of the name.',
-          'پلان نمبر، فون، شناختی کارڈ یا نام کے کم از کم 2 حرف لکھیں۔'));
+      instToast(context, Loc.t('Type a plan no., phone, CNIC, IMEI or at least 2 letters of the name.',
+          'پلان نمبر، فون، شناختی کارڈ، IMEI یا نام کے کم از کم 2 حرف لکھیں۔'));
       return;
     }
     FocusScope.of(context).unfocus();
@@ -270,6 +275,30 @@ class _InstBranchRecordsScreenState extends State<InstBranchRecordsScreen> {
           final prof = await _any(api, 'inst_customer_profiles', 'phone2', v);
           if (prof.isNotEmpty) customers = await _any(api, 'customers', 'serverId', [_s(prof.first['customerServerId'])]);
         }
+      } else if (kind == BranchSearchKind.imei) {
+        final key = q.replaceAll(RegExp(r'\s+'), '').toUpperCase();
+        final items = (await api.branchDocs('inst_items', widget.branch, where: {'imeiList[]': key}, limit: 5)).where(_alive).toList();
+        if (items.isNotEmpty) {
+          final it = items.first;
+          final plans = (await api.branchDocs('inst_plans', widget.branch, where: {'itemServerId': _sid(it)}, limit: 5)).where(_alive).toList();
+          if (plans.isNotEmpty) {
+            final c = await _any(api, 'customers', 'serverId', [_s(plans.first['customerServerId'])]);
+            final row = branchPlanRows(plans, c).first;
+            if (mounted) {
+              setState(() => _busy = false);
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => InstBranchPlanScreen(branch: widget.branch, plan: row)));
+            }
+            return;
+          }
+          if (mounted) {
+            setState(() {
+              _searched = true;
+              _customers = const [];
+              _error = '${branchItemTitle(it)} — ${Loc.t('status', 'حالت')}: ${_s(it['status'])} (${Loc.t('no qist plan', 'کوئی قسط پلان نہیں')})';
+            });
+          }
+          return;
+        }
       } else if (kind == BranchSearchKind.cnic) {
         final prof = await _any(api, 'inst_customer_profiles', 'cnic', cnicVariants(q));
         if (prof.isNotEmpty) customers = await _any(api, 'customers', 'serverId', [_s(prof.first['customerServerId'])]);
@@ -292,8 +321,8 @@ class _InstBranchRecordsScreenState extends State<InstBranchRecordsScreen> {
       final t = '$e'.toLowerCase();
       if (mounted) {
         setState(() => _error = t.contains('index')
-            ? Loc.t('Name search needs a Firebase index (customers: branchId + name). Run "Deploy Firebase" (indexes) on GitHub, or open the link in the error once.',
-                'نام سے تلاش کے لیے Firebase انڈیکس چاہیے (customers: branchId + name)۔ GitHub پر "Deploy Firebase" (indexes) چلائیں۔')
+            ? Loc.t('This search needs a Firebase index (name / IMEI). Run "Deploy Firebase" (indexes) on GitHub once.',
+                'اس تلاش کے لیے Firebase انڈیکس چاہیے (نام / IMEI)۔ GitHub پر "Deploy Firebase" (indexes) ایک دفعہ چلائیں۔')
             : repo.explain(e));
       }
     } finally {
@@ -319,7 +348,7 @@ class _InstBranchRecordsScreenState extends State<InstBranchRecordsScreen> {
                 onSubmitted: (_) => _search(),
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: Loc.t('Plan no. / phone / CNIC / name', 'پلان نمبر / فون / شناختی کارڈ / نام'),
+                  hintText: Loc.t('Plan no. / phone / CNIC / IMEI / name', 'پلان نمبر / فون / شناختی کارڈ / IMEI / نام'),
                   border: const OutlineInputBorder(),
                   isDense: true,
                 ),

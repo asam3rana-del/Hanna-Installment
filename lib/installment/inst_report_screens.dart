@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../services/session.dart';
 import '../theme/theme_manager.dart';
 import '../utils/loc.dart';
+import 'inst_duplicate_check.dart';
 import 'inst_cash_sale_repository.dart';
 import 'inst_cash_sale_screens.dart';
 import 'inst_collection_screens.dart';
@@ -18,6 +19,7 @@ import 'inst_purchase_repository.dart';
 import 'inst_purchase_screens.dart';
 import 'inst_repository.dart';
 import 'inst_reports.dart' show monthRange;
+import 'inst_summary.dart';
 import 'inst_ui.dart';
 
 /// Reports hub: karobar ki surat (lena / stock / dena) + har report ka rasta.
@@ -196,6 +198,12 @@ class _InstReportsHubScreenState extends State<InstReportsHubScreen> {
   Widget build(BuildContext context) {
     final p = ThemeManager.palette;
     final tiles = <(IconData, String, String, Color, Widget)>[
+      (Icons.summarize_outlined, Loc.t('Daily Summary', 'روزانہ خلاصہ'), Loc.t('Today: sale, in, expense', 'آج: سیل، آمد، خرچ'), p.navy,
+          const InstSummaryScreen()),
+      (Icons.calendar_month_outlined, Loc.t('Monthly Summary', 'ماہانہ خلاصہ'), Loc.t('Month + day-wise', 'مہینہ + دن وار'), p.blue,
+          const InstSummaryScreen(monthly: true)),
+      (Icons.content_copy_outlined, Loc.t('Double Collection Check', 'دوہری وصولی جانچ'), Loc.t('Same qist taken twice', 'ایک قسط دو دفعہ'), p.red,
+          const InstDuplicateCheckScreen()),
       (Icons.trending_up, Loc.t('Profit & Collection', 'منافع اور وصولی'), Loc.t('Profit, expenses, aging', 'منافع، خرچے، باقی'), p.teal,
           const InstReportsScreen()),
       (Icons.point_of_sale, Loc.t('Sale Report', 'سیل رپورٹ'), Loc.t('Installment + cash', 'قسط + نقد'), p.blue, const InstSaleReportScreen()),

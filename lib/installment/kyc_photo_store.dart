@@ -49,6 +49,12 @@ class KycPhotoStore {
 
   Future<void> ensureLoaded() => _loading ??= _load();
 
+  /// Folder badla (backup restore): index dobara.
+  Future<void> reload() {
+    _loading = null;
+    return ensureLoaded();
+  }
+
   Future<void> _load() async {
     try {
       final best = <String, (int, String)>{};

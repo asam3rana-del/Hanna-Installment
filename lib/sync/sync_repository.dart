@@ -200,6 +200,8 @@ class SyncRepository {
       }
     }
 
+    // Pull step dobara na parhe: kuch push nahi hua to pre-flight wala heartbeat hi taaza hai (1 read bachao).
+    String? hbKnown = pushed == 0 ? hbBefore : null;
     if (pushed > 0 && hbApi != null) {
       // Doosre devices ko batao ke naya data aaya (na ho saka to wo ghante wali poori pull mein le lenge).
       try {
@@ -211,7 +213,10 @@ class SyncRepository {
         final stored = p0.getString(prefsLastHeartbeat);
         if (hbBefore != null && hbBefore.isNotEmpty && stored != null && hbBefore == stored) {
           final mine = await hbApi.readHeartbeat().timeout(const Duration(seconds: 15));
-          if (mine.isNotEmpty) await p0.setString(prefsLastHeartbeat, mine);
+          if (mine.isNotEmpty) {
+            await p0.setString(prefsLastHeartbeat, mine);
+            hbKnown = mine;
+          }
         }
       } catch (_) {}
     }
@@ -224,7 +229,9 @@ class SyncRepository {
     final force = forceNextPull;
     forceNextPull = false;
     String? heartbeat;
-    if (hbApi != null) {
+    if (hbKnown != null && hbKnown.isNotEmpty) {
+      heartbeat = hbKnown;
+    } else if (hbApi != null) {
       try {
         heartbeat = await hbApi.readHeartbeat().timeout(const Duration(seconds: 20));
       } catch (_) {

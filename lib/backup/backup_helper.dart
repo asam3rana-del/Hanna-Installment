@@ -13,7 +13,9 @@ import '../db/app_database.dart';
 import '../services/demo_mode.dart';
 import '../sync/device_tag.dart';
 import '../sync/sync_repository.dart';
+import '../installment/kyc_photo_store.dart';
 import 'backup_crypto.dart';
+import 'backup_photos.dart';
 import 'offsite_backup.dart';
 import 'downloads_copy.dart';
 import 'backup_password_store.dart';
@@ -37,6 +39,9 @@ class BackupHelper {
   BackupHelper._();
 
   static String? lastError;
+
+  /// Pichhle backup / restore mein kitni tasveerein (-1 = shamil na ho sakin / purana backup).
+  static int lastPhotos = 0;
 
   /// Kotlin app ka backup import hua ho to uska khulasa (UI "Restore complete" mein dikhata hai); warna null.
   static String? lastImportSummary;
@@ -120,7 +125,9 @@ class BackupHelper {
   // ---------------- backup ----------------
 
   /// Live DB ka consistent snapshot (VACUUM INTO) le kar encrypt + verify karta hai. Null => fail (dekhein [lastError]).
-  static Future<File?> backupNow() async {
+  /// [withPhotos]: KYC / dastakhat / anguthe ki tasveerein bhi (bari file — "Backup Now" button aur restore ka
+  /// safety backup; khud-ba-khud wale chhote backups bina tasveer, taake phone bhar na jaye).
+  static Future<File?> backupNow({bool withPhotos = false}) async {
     // Demo dukaan ka backup asal backups ke saath (same naam / folder) na mile.
     if (DemoMode.enabled) {
       lastError = DemoMode.backupBlockedMessage;
@@ -132,7 +139,7 @@ class BackupHelper {
     }
     _busy = true;
     try {
-      return await _backupNowUnlocked();
+      return await _backupNowUnlocked(withPhotos: withPhotos);
     } catch (e) {
       lastError = e.toString();
       return null;
@@ -141,7 +148,8 @@ class BackupHelper {
     }
   }
 
-  static Future<File?> _backupNowUnlocked() async {
+  static Future<File?> _backupNowUnlocked({bool withPhotos = false}) async {
+    lastPhotos = 0;
     final dbFile = File(await AppDatabase.instance.databasePath);
     if (!await dbFile.exists()) {
       lastError = 'Database file nahi mili';
@@ -150,7 +158,8 @@ class BackupHelper {
 
     final stamp = DateFormat('yyyy-MM-dd_HH-mm').format(DateTime.now());
     final tag = await deviceTag();
-    final fileName = 'HannaInst_${tag}_backup_$stamp.$backupExtension';
+    // Tasveeron wala backup naam se pehchana jata hai (safai mein alag ginti).
+    final fileName = 'HannaInst_${tag}_backup_$stamp${withPhotos ? '_photos' : ''}.$backupExtension';
     // Password pehle: Keystore kharab ho to yahin ruk jao (naya password nahi banta).
     final password = await BackupPasswordStore.getOrCreate();
     final dest = File(p.join((await backupFolder()).path, fileName));
@@ -165,6 +174,16 @@ class BackupHelper {
       if (!await _isValidSqliteDb(snapshot) || !await _quickCheckOk(snapshot.path)) {
         lastError = 'Live database ka snapshot integrity check mein fail — backup nahi banaya';
         return null;
+      }
+
+      // 2b) Tasveerein (KYC / dastakhat / angutha) snapshot ke andar — sirf snapshot mein, live DB mein nahi.
+      // Na ho sakein to backup phir bhi banta hai (hisaab zyada zaroori), sirf tasveeron ke baghair.
+      if (withPhotos) {
+        try {
+          lastPhotos = await BackupPhotos.embed(snapshot.path);
+        } catch (_) {
+          lastPhotos = -1;
+        }
       }
 
       // 3) Encrypt, phir wapas decrypt kar ke snapshot se bytes-barabar compare (verify).
@@ -193,7 +212,41 @@ class BackupHelper {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_lastBackupKey, DateTime.now().millisecondsSinceEpoch);
+    await pruneLocalBackups();
     return dest;
+  }
+
+  /// Phone ke app folder mein backups ki ginti: sab se naye [keepPlain] aam (bina tasveer) aur [keepPhotos] tasveer
+  /// wale rakho, baqi mitao (pehle har backup hamesha jama hota rehta tha — phone bhar jata). Public Downloads /
+  /// mirror ki copies is se alag hain (mirror ki apni had [mirrorKeep]).
+  static const keepPlain = 10;
+  static const keepPhotos = 3;
+
+  static Future<int> pruneLocalBackups() async {
+    try {
+      final dir = await backupFolder();
+      final plain = <File>[], photos = <File>[];
+      await for (final e in dir.list()) {
+        if (e is! File || p.extension(e.path).toLowerCase() != '.$backupExtension') continue;
+        (p.basename(e.path).contains('_photos.') ? photos : plain).add(e);
+      }
+      final drop = [...pickOldBackups(plain, keepPlain), ...pickOldBackups(photos, keepPhotos)];
+      for (final f in drop) {
+        await _deleteQuietly(f);
+      }
+      return drop.length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// PURE (test): naam ki tareekh (yyyy-MM-dd_HH-mm) se naye pehle (device tag kuch bhi ho); [keep] ke baad wale
+  /// mitane layaq. Jis naam mein tareekh na ho (bahar se rakhi file) use kabhi nahi mitate.
+  static List<File> pickOldBackups(List<File> files, int keep) {
+    final re = RegExp(r'(\d{4}-\d{2}-\d{2}_\d{2}-\d{2})');
+    String? stamp(File f) => re.firstMatch(p.basename(f.path))?.group(1);
+    final dated = files.where((f) => stamp(f) != null).toList()..sort((a, b) => stamp(b)!.compareTo(stamp(a)!));
+    return dated.skip(keep).toList();
   }
 
   /// Restore/import ke andar safety backup: lock (`_busy`) pehle se hamare paas hai, isliye usay
@@ -250,7 +303,7 @@ class BackupHelper {
 
   static Future<File?> _safetyBackup() async {
     try {
-      return await _backupNowUnlocked();
+      return await _backupNowUnlocked(withPhotos: true);
     } catch (e) {
       lastError = e.toString();
       return null;
@@ -492,6 +545,13 @@ class BackupHelper {
       } catch (_) {
         await temp.copy(dbPath);
         await _deleteQuietly(temp);
+      }
+      // Backup mein tasveerein thi to folder mein wapas (purana backup ho to tasveerein waisi hi).
+      try {
+        lastPhotos = await BackupPhotos.extract(dbPath);
+        await KycPhotoStore.instance.reload();
+      } catch (_) {
+        lastPhotos = -1;
       }
       await _resetSyncCheckpoint();
       return true;

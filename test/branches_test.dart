@@ -54,7 +54,11 @@ class FakeCloud implements SyncBackend, BranchSharing {
           {Map<String, Object?> where = const {}, int limit = 300}) async =>
       [
         for (final d in docs[collection] ?? const <Map<String, Object?>>[])
-          if (d['branchId'] == branch && where.entries.every((e) => d[e.key] == e.value)) d
+          if (d['branchId'] == branch &&
+              where.entries.every((e) => e.key.endsWith('[]')
+                  ? ((d[e.key.substring(0, e.key.length - 2)] as List?) ?? const []).contains(e.value)
+                  : d[e.key] == e.value))
+            d
       ].take(limit).toList();
 
   @override
@@ -163,6 +167,17 @@ void main() {
       expect(rows.first.matches('bilal'), isFalse);
     });
 
+    test('IMEI search: imeiList array-contains se item milta hai', () async {
+      final c = FakeCloud();
+      c.docs['inst_items'] = [
+        {'branchId': 'b2', 'serverId': 'inst_item:X-1', 'imeiList': ['356938035643809', 'R58M12ABCDE'], 'status': 'sold'},
+        {'branchId': 'b1', 'serverId': 'inst_item:Y-1', 'imeiList': ['356938035643809'], 'status': 'in_stock'},
+      ];
+      final hit = await c.branchDocs('inst_items', 'b2', where: {'imeiList[]': '356938035643809'});
+      expect(hit.map((e) => e['serverId']), ['inst_item:X-1']);
+      expect(await c.branchDocs('inst_items', 'b2', where: {'imeiList[]': '000'}), isEmpty);
+    });
+
     test('search: kya likha hai pehchan + roop (reads bachane ko seedhi barabari)', () {
       expect(branchSearchKind('q-7f0012'), BranchSearchKind.plan);
       expect(branchSearchKind('35201-1234567-1'), BranchSearchKind.cnic);
@@ -170,6 +185,11 @@ void main() {
       expect(branchSearchKind('ali'), BranchSearchKind.name);
       expect(branchSearchKind('a'), BranchSearchKind.tooShort);
       expect(branchSearchKind('123'), BranchSearchKind.tooShort);
+      expect(branchSearchKind('356938035643809'), BranchSearchKind.imei);
+      expect(branchSearchKind('3569 3803 5643 809'), BranchSearchKind.imei);
+      expect(branchSearchKind('R58M12ABCDE'), BranchSearchKind.imei);
+      expect(branchSearchKind('+923001234567'), BranchSearchKind.phone);
+      expect(branchSearchKind('ali khan 2'), BranchSearchKind.name);
       expect(phoneVariants('0300-1234567'), containsAll(['03001234567', '+923001234567', '923001234567']));
       expect(phoneVariants('+923001234567'), contains('03001234567'));
       expect(cnicVariants('3520112345671'), contains('35201-1234567-1'));

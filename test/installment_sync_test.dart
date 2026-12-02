@@ -248,6 +248,24 @@ void main() {
     expect(await b.query('inst_cash_sales'), isEmpty);
   });
 
+  test('doosri branch ko bheja piece (transferred) device B par bhi stock se bahar; IMEI search keys', () async {
+    await a.insert('inst_categories', {'id': 1, 'name': 'Mobile', 'idFields': '["IMEI 1"]'});
+    final id = await a.insert('inst_items',
+        {'categoryId': 1, 'brand': 'Samsung', 'model': 'A15', 'idValues': '{"IMEI 1":"3567 8901 2345 678"}', 'status': 'transferred'});
+    await InstSync.enqueueCategory(a, 1);
+    await InstSync.enqueueItem(a, id);
+    final docs = await _cloud(a);
+    expect(docs['inst_items']!.single['imeiList'], ['356789012345678']);
+    await applyInstallmentChanges(b, docs, nowMs: () => 9000);
+    expect((await b.query('inst_items')).single['status'], 'transferred');
+  });
+
+  test('itemSearchKeys: bare harf, bina space, chhote / khaali bahar', () {
+    expect(InstSync.itemSearchKeys('{"IMEI 1":"3567 8901","IMEI 2":"","Serial":"ab-12x"}'), ['35678901', 'AB-12X']);
+    expect(InstSync.itemSearchKeys(''), isEmpty);
+    expect(InstSync.itemSearchKeys('ghalat'), isEmpty);
+  });
+
   test('photo doc id is stable and a valid Firestore id', () {
     final id = InstPhotoSync.docId('g', 'inst_guarantor:7F2A-3', 'cnicF');
     expect(id, 'inst_photo:g|inst_guarantor:7F2A-3|cnicF');

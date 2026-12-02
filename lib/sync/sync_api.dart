@@ -135,7 +135,9 @@ class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
     final fs = await _fsOrThrow();
     Query<Map<String, dynamic>> q = fs.collection(collection).where('branchId', isEqualTo: branch);
     for (final e in where.entries) {
-      q = q.where(e.key, isEqualTo: e.value);
+      q = e.key.endsWith('[]')
+          ? q.where(e.key.substring(0, e.key.length - 2), arrayContains: e.value)
+          : q.where(e.key, isEqualTo: e.value);
     }
     final r = await q.limit(limit).get(const GetOptions(source: Source.server));
     return [for (final d in r.docs) {..._plain(d.data()), 'id': d.id}];

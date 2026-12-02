@@ -157,7 +157,39 @@ class InstSync {
       'warrantyMonths': _i(it['warrantyMonths']),
       'purchaseDate': _i(it['purchaseDate']),
       'createdAt': _i(it['createdAt']),
+      // Maalik ka doosri branch mein IMEI / serial se search (Firestore `array-contains`; idValues JSON text hai).
+      'imeiList': itemSearchKeys(_s(it['idValues'])),
     }));
+  }
+
+  /// PURE (test): item ke IMEI / serial (idValues JSON) => bare harf, bina space; khaali / chhote (3 se kam) nahi.
+  static List<String> itemSearchKeys(String idValuesJson) {
+    if (idValuesJson.trim().isEmpty) return const [];
+    try {
+      final m = jsonDecode(idValuesJson);
+      if (m is! Map) return const [];
+      final out = <String>{};
+      for (final v in m.values) {
+        final k = '$v'.replaceAll(RegExp(r'\s+'), '').toUpperCase();
+        if (k.length >= 3) out.add(k);
+      }
+      return out.toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// SharedPreferences key: purane items par IMEI keys ek dafa bheji ja chuki.
+  static const itemKeysPrefKey = 'inst_item_search_keys_v1';
+
+  /// Purane items dobara cloud par (naye `imeiList` ke saath) — IMEI search purane stock par bhi chale. Ek dafa
+  /// ([itemKeysPrefKey] ke saath, settings_sync.dart).
+  static Future<int> backfillItemKeys(DatabaseExecutor db) async {
+    final rows = await db.query('inst_items', columns: ['id']);
+    for (final r in rows) {
+      await enqueueItem(db, _i(r['id']));
+    }
+    return rows.length;
   }
 
   static Future<String?> planServerId(DatabaseExecutor ex, int planId) async {
@@ -704,7 +736,8 @@ Future<void> applyInstallmentChanges(DatabaseExecutor db, Map<String, List<SyncD
       for (final k in const ['brand', 'color', 'supplier', 'note']) k: _s(d[k]),
       'model': model,
       'idValues': _s(d['idValues']).isEmpty ? '{}' : _s(d['idValues']),
-      'status': const {'in_stock', 'sold', 'returned', 'repossessed'}.contains(status) ? status : 'in_stock',
+      // 'transferred' (doosri branch ko bheja) bhi — warna branch ke doosre device par woh piece wapas "stock mein" ban jata.
+      'status': const {'in_stock', 'sold', 'returned', 'repossessed', 'transferred'}.contains(status) ? status : 'in_stock',
       'costPrice': _d(d['costPrice']),
       'cashPrice': _d(d['cashPrice']),
       'warrantyMonths': _i(d['warrantyMonths']),
