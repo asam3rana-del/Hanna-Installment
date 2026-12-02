@@ -40,9 +40,9 @@ jobs:
           echo "$PROJECT" | grep -Eq '^[a-z0-9-]{4,40}$' || { echo "::error::Project ID theek nahi (chhote harf, number, -)"; exit 1; }
           [ "$PROJECT" != "my-grocery-pos-8a444" ] || { echo "::error::Ye Hanna POS ka project hai — Installment ka project dein"; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
 
