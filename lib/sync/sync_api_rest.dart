@@ -22,7 +22,7 @@ import 'sync_types.dart';
 /// `pushedAt` se der wali entries.
 ///
 /// FARQ: secure staff mode (callable functions) PC par nahi — Hanna Installment mein waise bhi band hai.
-class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
+class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing, ChunkedPull {
   RestSyncApi._();
   static final RestSyncApi instance = RestSyncApi._();
 
@@ -365,7 +365,12 @@ class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
   // ---------------------------------------------------------------- PULL
 
   @override
-  Future<PullResult> pull(int since) async {
+  Future<PullResult> pull(int since) async => assemblePullResult(await _pullRaw(since, pullCollections), since);
+
+  @override
+  Future<Map<String, List<SyncDoc>>> pullPart(int since, List<String> collections) => _pullRaw(since, collections);
+
+  Future<Map<String, List<SyncDoc>>> _pullRaw(int since, List<String> collections) async {
     final branch = BranchConfigStore.current;
     if (branch.trim().isEmpty) {
       throw BranchNotConfiguredException(Loc.t(
@@ -391,6 +396,8 @@ class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
         RestFilter('updatedAt', 'GREATER_THAN', threshold),
       ]);
       final byId = <String, SyncDoc>{for (final d in docs) d.id: Map<String, Object?>.from(d.data() ?? const {})};
+      // Pehli pull (threshold 0): updatedAt > 0 mein pehle hi sab aa gaye — pushedAt wali query wahi docs dobara (2x reads).
+      if (threshold <= 0) return MapEntry(collection, byId.values.toList());
       try {
         final late = await _fs.query(collection, [
           RestFilter('branchId', 'EQUAL', branch),
@@ -428,12 +435,12 @@ class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
     // 4-4 collections ek saath (sab ek saath = kamzor internet par timeouts; ek ek = 90 sec se zyada).
     final loaded = <MapEntry<String, List<SyncDoc>>>[];
     const batch = 4;
-    for (var i = 0; i < pullCollections.length; i += batch) {
-      final end = i + batch < pullCollections.length ? i + batch : pullCollections.length;
-      loaded.addAll(await Future.wait([for (final c in pullCollections.sublist(i, end)) loadSafe(c)]));
+    for (var i = 0; i < collections.length; i += batch) {
+      final end = i + batch < collections.length ? i + batch : collections.length;
+      loaded.addAll(await Future.wait([for (final c in collections.sublist(i, end)) loadSafe(c)]));
     }
     if (!lateFailed) PullDiagnostics.lateQueryIssue = '';
-    return assemblePullResult(Map.fromEntries(loaded), since);
+    return Map.fromEntries(loaded);
   }
 
   bool? _cashierCache;

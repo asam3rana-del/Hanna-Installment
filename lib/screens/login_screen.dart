@@ -12,6 +12,7 @@ import '../models/misc_entities.dart';
 import '../services/app_lock.dart';
 import '../services/biometric.dart';
 import '../services/otp_login.dart';
+import '../services/recovery_code.dart';
 import '../services/session.dart';
 import '../services/staff_auth.dart';
 import '../utils/loc.dart';
@@ -157,6 +158,11 @@ class _LoginScreenState extends State<LoginScreen> {
     await _repo.upsert(admin);
     await _repo.setSetting('admin_seeded', '1');
     await _repo.setSetting('last_username', username);
+    // Pehla admin: foran Recovery Code (password bhoolne par — khaas kar PC jahan Windows PIN na ho).
+    try {
+      final code = await RecoveryCode.createAndStore(_repo);
+      if (mounted) await showRecoveryCodeDialog(context, code);
+    } catch (_) {}
     await Session.start(admin);
     _goMain();
   }
@@ -298,10 +304,45 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!user.active) {
       return setState(() => _error = Loc.t('This user is inactive', 'یہ یوزر غیر فعال ہے'));
     }
-    final owner = await Biometric.authenticateDeviceOwner(
-        reason: Loc.t('Verify with phone PIN / pattern to reset password', 'پاس ورڈ ری سیٹ کے لیے فون کا پن / پیٹرن ڈالیں'));
-    if (!owner) {
-      return setState(() => _error = Loc.t('Phone verification failed', 'فون ویریفکیشن ناکام'));
+    final check = await Biometric.verifyDeviceOwner(
+        reason: Loc.t('Verify with phone PIN / pattern (PC: Windows PIN) to reset password',
+            'پاس ورڈ ری سیٹ کے لیے فون کا پن / پیٹرن (PC پر Windows PIN) ڈالیں'));
+    if (check != OwnerCheck.ok) {
+      // Device lock na chala / set nahi: maalik ka Recovery Code.
+      if (!await RecoveryCode.has(_repo)) {
+        return setState(() => _error = check == OwnerCheck.noLock
+            ? Loc.t('No screen lock on this device (phone PIN / pattern, or Windows PIN on PC). Set one in device settings and try again, or ask another admin to reset your password.',
+                'اس ڈیوائس پر اسکرین لاک (فون پن / پیٹرن، PC پر Windows PIN) سیٹ نہیں۔ ڈیوائس کی سیٹنگ میں لگا کر دوبارہ کوشش کریں، یا کسی دوسرے ایڈمن سے پاس ورڈ ری سیٹ کروائیں۔')
+            : Loc.t('Verification failed or cancelled. Try again with the correct phone PIN / pattern (PC: Windows PIN).',
+                'ویریفکیشن ناکام یا منسوخ۔ صحیح فون پن / پیٹرن (PC پر Windows PIN) سے دوبارہ کوشش کریں۔'));
+      }
+      if (!mounted) return;
+      final rc = TextEditingController();
+      final typed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(Loc.t('Recovery Code', 'ریکوری کوڈ')),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(check == OwnerCheck.noLock
+                ? Loc.t('No screen lock on this device. Enter the owner\'s recovery code (written on paper).',
+                    'اس ڈیوائس پر اسکرین لاک نہیں۔ مالک کا ریکوری کوڈ لکھیں (جو کاغذ پر لکھا تھا)۔')
+                : Loc.t('Device verification failed. Enter the owner\'s recovery code instead.',
+                    'ڈیوائس ویریفکیشن ناکام۔ اس کی جگہ مالک کا ریکوری کوڈ لکھیں۔')),
+            const SizedBox(height: 10),
+            TextField(controller: rc, autofocus: true, textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(hintText: 'XXXX-XXXX-XXXX')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(Loc.t('Cancel', 'منسوخ'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(Loc.t('Verify', 'تصدیق'))),
+          ],
+        ),
+      );
+      if (typed != true) return;
+      if (!await RecoveryCode.verify(_repo, rc.text)) {
+        await _repo.insertAudit(user.username, 'recovery_code_failed', user.username, 'Wrong recovery code on login screen');
+        return setState(() => _error = Loc.t('Wrong recovery code', 'ریکوری کوڈ غلط ہے'));
+      }
     }
     if (!mounted) return;
     final c = TextEditingController();
@@ -330,7 +371,8 @@ class _LoginScreenState extends State<LoginScreen> {
       phone: user.phone,
     ));
     await _repo.setSetting('login_method', 'password');
-    await _repo.insertAudit(user.username, 'password_reset', user.username, 'Reset from login screen via device PIN');
+    await _repo.insertAudit(user.username, 'password_reset', user.username,
+        check == OwnerCheck.ok ? 'Reset from login screen via device PIN' : 'Reset from login screen via recovery code');
     if (!mounted) return;
     setState(() { _pass.text = newPass; _error = null; _showPass = true; });
     _toast(Loc.t('Password reset. Tap Login.', 'پاس ورڈ ری سیٹ ہو گیا۔ لاگ اِن دبائیں۔'));
@@ -692,7 +734,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         if (!_setupMode)
                           TextButton(
                             onPressed: _busy ? null : _forgotPassword,
-                            child: Text(Loc.t('Forgot password? Reset with phone PIN', 'پاس ورڈ بھول گئے؟ فون پن سے ری سیٹ')),
+                            child: Text(Loc.t('Forgot password? Reset with device PIN / recovery code', 'پاس ورڈ بھول گئے؟ ڈیوائس پن / ریکوری کوڈ سے ری سیٹ')),
                           ),
                         ],
                       ]),

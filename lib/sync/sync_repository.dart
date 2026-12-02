@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io' show Platform;
 import '../utils/loc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,7 +9,7 @@ import '../services/demo_mode.dart';
 import 'clock_check.dart';
 import 'cloud_config_store.dart';
 import 'sync_queue_dao.dart';
-import 'sync_pull_plan.dart' show syncPullFullOverlap;
+import 'sync_pull_plan.dart' show assemblePullResult, pullCollections, syncPullFullOverlap;
 import 'sync_types.dart';
 
 /// Kotlin `SyncRepository.kt` — SyncApi (Firestore) ko local DB se jorta hai.
@@ -29,6 +30,20 @@ class SyncRepository {
 
   /// Heartbeat wahi ho tab bhi itni der baad ek poori pull (koi purana build heartbeat na badle to bhi data aaye).
   static const int fullPullEveryMs = 60 * 60 * 1000;
+
+  /// Bari pull (pehli dafa, ya [catchUpAfterMs] se koi kamyab poori pull nahi) hisson mein — progress yahan.
+  static const String prefsCatchUp = 'sync_prefs.catch_up_v1';
+  static const int catchUpAfterMs = 2 * 24 * 60 * 60 * 1000;
+  static const int catchUpGroupSize = 3;
+
+  /// Ek sync mein itni der ke baad naya hissa shuru nahi (baqi agli sync — worker foran dobara chalata hai).
+  static int catchUpBudgetMs = 45 * 1000;
+
+  /// [pullCollections] ko tarteeb se hisson mein (pehle customers / items, phir plans / payments).
+  static List<List<String>> catchUpGroups() => [
+        for (var i = 0; i < pullCollections.length; i += catchUpGroupSize)
+          pullCollections.sublist(i, i + catchUpGroupSize > pullCollections.length ? pullCollections.length : i + catchUpGroupSize),
+      ];
 
   /// Agli sync heartbeat dekhe baghair poori pull kare (Settings > Sync Now).
   static bool forceNextPull = false;
@@ -252,6 +267,32 @@ class SyncRepository {
       return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: true, pushError: pushBlocked);
     }
 
+    // ---- 2b. CATCH-UP (bari pull hisson mein) ----
+    // FIX (PC "sync chalti hai, data nahi aata, quota khatam"): purane / naye device par poori branch ek hi pull mein
+    // aati thi; timeout ya ghalti par checkpoint save nahi hota tha aur har agli sync (10 min mein 12 tak) phir
+    // SHURU se sab parhti thi. Ab har hissa apply ho kar yaad — agli sync wahin se.
+    if (api is ChunkedPull && (since <= 0 || sinceFull < 0 || sinceFull >= catchUpAfterMs)) {
+      final cu = await _catchUp(api as ChunkedPull, api, db, p, since);
+      if (cu.error != null) {
+        return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: false, error: pushBlocked ?? cu.error);
+      }
+      if (!cu.done) {
+        return SyncResult(
+            pushedCount: pushed, failedCount: failed, pulledOk: true, pushError: pushBlocked,
+            otherReceived: cu.received, catchUpPending: true, catchUpDone: cu.parts, catchUpTotal: cu.total);
+      }
+      await p.setInt(prefsLastSync, cu.checkpoint);
+      await p.setInt(prefsLastFullPull, nowMs());
+      if (heartbeat != null && heartbeat.isNotEmpty) {
+        await p.setString(prefsLastHeartbeat, heartbeat);
+      } else {
+        await p.remove(prefsLastHeartbeat);
+      }
+      await queue.pruneSynced(nowMs() - pruneAfterMs);
+      _runAfterSync();
+      return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: true, pushError: pushBlocked, otherReceived: cu.received);
+    }
+
     final pullStartedAt = nowMs();
     // READS FIX: paise / stock wali collections ka 1 ghante ka overlap har sync par woh ghante bhar ke sab docs
     // dobara parhta tha (bar bar sync = hazaron reads). Ab bara overlap sirf ghante wali poori pull / pehli pull par.
@@ -264,15 +305,7 @@ class SyncRepository {
       return SyncResult(
           pushedCount: pushed, failedCount: failed, pulledOk: false, error: pushBlocked ?? e.message);
     } catch (e) {
-      final msg = api.isPermissionDenied(e)
-          ? api.permissionDeniedMessage()
-          : isNetworkError(e)
-              ? Loc.t(
-                  'Cloud is not reachable right now (no/slow internet or Firebase temporarily down). Your data is safe on this device and will sync automatically — try Sync again in a minute. If it keeps happening: try mobile data instead of Wi-Fi, and check Firebase status.',
-                  'کلاؤڈ ابھی دستیاب نہیں (انٹرنیٹ نہیں/سست یا Firebase عارضی بند)۔ آپ کا ڈیٹا اس ڈیوائس پر محفوظ ہے اور خود سنک ہو جائے گا — ایک منٹ بعد دوبارہ Sync کریں۔ بار بار ہو تو Wi-Fi کی جگہ موبائل ڈیٹا آزمائیں۔',
-                )
-              : _messageOf(e);
-      return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: false, error: msg);
+      return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: false, error: _pullError(api, e));
     }
 
     // ---- 3. APPLY ----
@@ -333,6 +366,65 @@ class SyncRepository {
     final s = e.toString();
     return s.startsWith('Exception: ') ? s.substring(11) : s;
   }
+  static String _pullError(SyncBackend api, Object e) => api.isPermissionDenied(e)
+      ? api.permissionDeniedMessage()
+      : isNetworkError(e)
+          ? Loc.t(
+              'Cloud is not reachable right now (no/slow internet or Firebase temporarily down). Your data is safe on this device and will sync automatically — try Sync again in a minute. If it keeps happening: try mobile data instead of Wi-Fi, and check Firebase status.',
+              'کلاؤڈ ابھی دستیاب نہیں (انٹرنیٹ نہیں/سست یا Firebase عارضی بند)۔ آپ کا ڈیٹا اس ڈیوائس پر محفوظ ہے اور خود سنک ہو جائے گا — ایک منٹ بعد دوبارہ Sync کریں۔ بار بار ہو تو Wi-Fi کی جگہ موبائل ڈیٹا آزمائیں۔',
+            )
+          : _messageOf(e);
+
+  /// Hissa war pull. Progress (prefs): kis `since` ke liye, pehle hisse ka start, ab tak ka sab se naya updatedAt,
+  /// mukammal hisse. Aakhri checkpoint = min(sab se naya doc, pehle hisse ka start) — beech mein badle docs agli
+  /// pull (overlap ke sath) mein aa jate hain.
+  static Future<({bool done, int checkpoint, int received, int parts, int total, String? error})> _catchUp(
+      ChunkedPull chunked, SyncBackend api, Database db, SharedPreferences p, int since) async {
+    final groups = catchUpGroups();
+    Map<String, Object?> prog = {};
+    try {
+      final raw = p.getString(prefsCatchUp);
+      if (raw != null) prog = Map<String, Object?>.from(jsonDecode(raw) as Map);
+    } catch (_) {}
+    if (prog['since'] != since || prog['n'] != groups.length) {
+      prog = {'since': since, 'n': groups.length, 'start': 0, 'maxT': since, 'done': <int>[]};
+    }
+    final done = <int>{for (final x in (prog['done'] as List? ?? const [])) if (x is num) x.toInt()};
+    var start = (prog['start'] as num?)?.toInt() ?? 0;
+    var maxT = (prog['maxT'] as num?)?.toInt() ?? since;
+    final began = nowMs();
+    var received = 0;
+    var ranNow = 0;
+    for (var g = 0; g < groups.length; g++) {
+      if (done.contains(g)) continue;
+      if (ranNow > 0 && nowMs() - began > catchUpBudgetMs) {
+        return (done: false, checkpoint: 0, received: received, parts: done.length, total: groups.length, error: null);
+      }
+      final startedAt = nowMs();
+      if (start == 0) start = startedAt;
+      syncPullFullOverlap = true;
+      final Map<String, List<SyncDoc>> part;
+      try {
+        part = await chunked.pullPart(since, groups[g]).timeout(Duration(seconds: Platform.isWindows ? 200 : 90));
+      } catch (e) {
+        return (done: false, checkpoint: 0, received: received, parts: done.length, total: groups.length, error: _pullError(api, e));
+      }
+      final res = assemblePullResult(part, since);
+      await api.applyServerChanges(db, res);
+      for (final l in part.values) {
+        received += l.length;
+      }
+      if (res.serverTime > maxT) maxT = res.serverTime;
+      done.add(g);
+      ranNow++;
+      await p.setString(prefsCatchUp, jsonEncode({'since': since, 'n': groups.length, 'start': start, 'maxT': maxT, 'done': done.toList()}));
+    }
+    await p.remove(prefsCatchUp);
+    // Koi doc hi nahi (khali branch): pehle hisse ka start.
+    final cp = maxT > since ? (maxT < start ? maxT : start) : start;
+    return (done: true, checkpoint: cp, received: received, parts: groups.length, total: groups.length, error: null);
+  }
+
 }
 
 /// Kotlin `SyncRepository.SyncResult`.
@@ -359,6 +451,14 @@ class SyncResult {
   /// Push server ne rad kiya (permission denied) lekin pull chal gaya — user ko batana zaroori hai.
   final String? pushError;
 
+  /// Hisson wali (catch-up) pull mein aaye docs (har qism milake).
+  final int otherReceived;
+
+  /// Purana data hisson mein aa raha hai, abhi baqi — worker foran agli sync chalata hai.
+  final bool catchUpPending;
+  final int catchUpDone;
+  final int catchUpTotal;
+
   const SyncResult({
     required this.pushedCount,
     required this.failedCount,
@@ -379,6 +479,10 @@ class SyncResult {
     this.workersReceived = 0,
     this.error,
     this.pushError,
+    this.otherReceived = 0,
+    this.catchUpPending = false,
+    this.catchUpDone = 0,
+    this.catchUpTotal = 0,
   });
 
   int get totalReceived =>
@@ -395,7 +499,8 @@ class SyncResult {
       returnsReceived +
       appSettingsReceived +
       cashRegistersReceived +
-      workersReceived;
+      workersReceived +
+      otherReceived;
 
   /// Settings "Sync Now" ke liye ek line — Kotlin `summary()` jaisi (English).
   String summary() {
@@ -404,6 +509,7 @@ class SyncResult {
     if (pushedCount > 0) parts.add('sent $pushedCount');
     if (totalReceived > 0) parts.add('received $totalReceived');
     if (failedCount > 0) parts.add('$failedCount failed');
+    if (catchUpPending) parts.add('old data coming in parts ($catchUpDone/$catchUpTotal) — continuing automatically');
     if (pushError != null) parts.add('push blocked: $pushError');
     if (PullDiagnostics.lateQueryIssue.isNotEmpty) parts.add('warning: ${PullDiagnostics.lateQueryIssue}');
     if (parts.isEmpty) return 'Already up to date';

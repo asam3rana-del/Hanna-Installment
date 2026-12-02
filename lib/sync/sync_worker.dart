@@ -137,10 +137,12 @@ class SyncWorker {
   /// Tests: loop-breaker / quota pause saaf.
   void resetGuardsForTest() {
     _pausedUntil = 0;
+    _failStreak = 0;
     _autoRuns.clear();
   }
 
   int _pausedUntil = 0;
+  int _failStreak = 0;
   final List<int> _autoRuns = [];
   static const int maxAutoRuns = 12;
   static const int autoRunWindowMs = 10 * 60 * 1000;
@@ -190,7 +192,7 @@ class SyncWorker {
     SyncOutcome outcome;
     try {
       // Poori sync par had: atki hui sync `_inFlight` ko hamesha ke liye band kar deti thi (baad ki har sync no-op).
-      final r = await runSync().timeout(const Duration(minutes: 5));
+      final r = await runSync().timeout(const Duration(minutes: 7));
       outcome = SyncOutcome(success: r.pulledOk, summary: r.summary(), result: r);
     } catch (e, st) {
       var msg = e.toString();
@@ -208,7 +210,21 @@ class SyncWorker {
       }
       outcome = SyncOutcome(success: false, summary: 'Sync failed: $msg');
     }
-    if (!outcome.success && looksLikeQuotaMessage(outcome.summary)) _pausedUntil = nowMs() + quotaPauseMs;
+    if (!outcome.success && looksLikeQuotaMessage(outcome.summary)) {
+      _pausedUntil = nowMs() + quotaPauseMs;
+    } else if (!outcome.success) {
+      // Bar bar fail (net / ghalti): har khud-ba-khud koshish reads khati thi. 2, 4, 8 ... 30 min ruko.
+      // "Sync Now" (syncNowOnce) phir bhi foran chalta hai.
+      _failStreak++;
+      if (_failStreak >= 2) {
+        final mins = 1 << (_failStreak - 1);
+        _pausedUntil = nowMs() + (mins > 30 ? 30 : mins) * 60 * 1000;
+      }
+    } else {
+      _failStreak = 0;
+      // Purana data hisson mein: agla hissa foran (5 sec baad), 15 min ka intezar nahi.
+      if (outcome.result?.catchUpPending == true) _rerunRequested = true;
+    }
     lastOutcome.value = outcome;
     return outcome;
   }

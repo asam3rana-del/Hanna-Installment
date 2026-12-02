@@ -11,6 +11,7 @@ import '../widgets/premium_header.dart';
 import '../widgets/role_guard.dart';
 import '../theme/theme_manager.dart';
 import '../services/permissions.dart';
+import '../services/recovery_code.dart';
 
 /// Mirrors UserManagementActivity.kt — Admin-only, pehle admin ka password verify.
 /// Lock: fingerprint pehle khud khulta hai, password hamesha fallback.
@@ -129,6 +130,25 @@ class _UserManagementBodyState extends State<_UserManagementBody> {
     _toast(Loc.t('User saved', 'یوزر محفوظ ہو گیا'));
     _username.clear(); _displayName.clear(); _phone.clear(); _password.clear();
     _reload();
+  }
+
+  Future<void> _newRecoveryCode() async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(Loc.t('New Recovery Code', 'نیا ریکوری کوڈ')),
+        content: Text(Loc.t('A new code will be made for this device. Any old code will stop working.',
+            'اس ڈیوائس کے لیے نیا کوڈ بنے گا۔ پرانا کوڈ کام نہیں کرے گا۔')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(Loc.t('Cancel', 'منسوخ'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(Loc.t('Make code', 'کوڈ بنائیں'))),
+        ],
+      ),
+    );
+    if (go != true) return;
+    final code = await RecoveryCode.createAndStore(_repo);
+    await _repo.insertAudit(Session.username ?? 'admin', 'recovery_code_created', '', 'New recovery code made');
+    if (mounted) await showRecoveryCodeDialog(context, code);
   }
 
   // ---------- row actions ----------
@@ -342,6 +362,16 @@ class _UserManagementBodyState extends State<_UserManagementBody> {
         PremiumHeader(
           title: Loc.t('Manage Users', 'یوزرز'),
           subtitle: Loc.t('Add, update, or remove staff logins', 'اسٹاف لاگ اِن شامل، اپڈیٹ یا حذف کریں'),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.key_outlined),
+            title: Text(Loc.t('Recovery Code (forgot password)', 'ریکوری کوڈ (پاس ورڈ بھولنے پر)')),
+            subtitle: Text(Loc.t('Make a new code and write it on paper. The old code stops working.',
+                'نیا کوڈ بنائیں اور کاغذ پر لکھ لیں۔ پرانا کوڈ ختم ہو جائے گا۔')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _newRecoveryCode,
+          ),
         ),
         Card(
           child: Padding(

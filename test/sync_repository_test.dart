@@ -78,6 +78,25 @@ class QuotaHeartbeatFake extends HeartbeatFake {
   Future<String> readHeartbeat() async => throw Exception('[cloud_firestore/resource-exhausted] Quota exceeded.');
 }
 
+/// Hisson wali pull: [failOnce] wala hissa pehli dafa net error.
+class ChunkedFake extends FakeBackend implements ChunkedPull {
+  final Map<String, List<SyncDoc>> cloud;
+  int? failOnce;
+  final asked = <List<String>>[];
+  ChunkedFake(this.cloud, {this.failOnce});
+
+  @override
+  Future<Map<String, List<SyncDoc>>> pullPart(int since, List<String> collections) async {
+    final i = asked.length;
+    asked.add(collections);
+    if (failOnce != null && i == failOnce) {
+      failOnce = null;
+      throw Exception('SocketException: connection reset');
+    }
+    return {for (final c in collections) if (cloud[c] != null) c: cloud[c]!};
+  }
+}
+
 Future<Database> _memDb() async {
   final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
   await db.execute('''
@@ -338,6 +357,51 @@ void main() {
       SyncRepository.backend = fake;
       await SyncRepository.syncNow();
       expect((await q.pending()).single.retryCount, 0);
+    });
+
+    test('catch-up: pehli pull hisson mein; beech mein net gaya to agli sync wahin se (shuru se nahi)', () async {
+      const day = 24 * 60 * 60 * 1000;
+      final fake = ChunkedFake({
+        'customers': [
+          {'updatedAt': 9 * day},
+        ],
+        'inst_payments': [
+          {'updatedAt': 9 * day + 5},
+          {'updatedAt': 8 * day},
+        ],
+      }, failOnce: 2);
+      SyncRepository.backend = fake;
+      final groups = SyncRepository.catchUpGroups();
+      expect(groups.expand((g) => g).first, 'customers');
+
+      final r1 = await SyncRepository.syncNow();
+      expect(r1.pulledOk, isFalse); // hissa 3 par net gaya
+      expect(fake.applied, 2); // pehle 2 hisse apply + yaad
+      final p = await SharedPreferences.getInstance();
+      expect(p.getInt(SyncRepository.prefsLastSync), isNull);
+
+      fake.asked.clear();
+      final r2 = await SyncRepository.syncNow();
+      expect(r2.pulledOk, isTrue);
+      expect(r2.catchUpPending, isFalse);
+      expect(fake.asked.first, groups[2]); // shuru se nahi
+      expect(fake.asked, hasLength(groups.length - 2));
+      expect(fake.applied, groups.length);
+      expect(p.getInt(SyncRepository.prefsLastSync), 9 * day + 5);
+      expect(p.getString(SyncRepository.prefsCatchUp), isNull);
+    });
+
+    test('catch-up: waqt ki had par ruk kar "baqi" batata hai (worker foran agla hissa)', () async {
+      final old = SyncRepository.catchUpBudgetMs;
+      SyncRepository.catchUpBudgetMs = -1;
+      addTearDown(() => SyncRepository.catchUpBudgetMs = old);
+      final fake = ChunkedFake({});
+      SyncRepository.backend = fake;
+      final r = await SyncRepository.syncNow();
+      expect(r.pulledOk, isTrue);
+      expect(r.catchUpPending, isTrue);
+      expect(r.catchUpDone, 1);
+      expect(r.summary(), contains('continuing automatically'));
     });
 
     test('summary: kuch nahi => Already up to date', () {

@@ -30,7 +30,7 @@ import 'sync_types.dart';
 /// STATUS: HEADER + PUSH + PULL + APPLY (hissa 1 + 2, sab 20 collections) + branch cleanup
 /// (count/delete) — `SyncApi.kt` mukammal. Wiring `installSyncWiring()` (settings_sync.dart) se main() mein
 /// hoti hai: `SyncRepository.backend = SyncApi.instance`, `afterApply = mergeOwnDuplicateExpenses`.
-class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
+class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing, ChunkedPull {
   SyncApi._();
   static final SyncApi instance = SyncApi._();
 
@@ -497,7 +497,12 @@ class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
   /// PEHLE — Kotlin mein `firestoreFor` branch na hone par null lauta kar khali (kamyab) result de deta
   /// tha, is liye wo exception kabhi pohanchti hi nahi thi aur user ko "Already up to date" dikhta tha.
   @override
-  Future<PullResult> pull(int since) async {
+  Future<PullResult> pull(int since) async => assemblePullResult(await _pullRaw(since, pullCollections), since);
+
+  @override
+  Future<Map<String, List<SyncDoc>>> pullPart(int since, List<String> collections) => _pullRaw(since, collections);
+
+  Future<Map<String, List<SyncDoc>>> _pullRaw(int since, List<String> collections) async {
     final branch = BranchConfigStore.current;
     if (branch.trim().isEmpty) {
       throw BranchNotConfiguredException(Loc.t(
@@ -527,6 +532,8 @@ class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
           .where('updatedAt', isGreaterThan: threshold)
           .get(const GetOptions(source: Source.server));
       final byId = <String, SyncDoc>{for (final d in snap.docs) d.id: Map<String, Object?>.from(d.data())};
+      // Pehli pull (threshold 0): updatedAt > 0 mein pehle hi sab aa gaye — pushedAt wali query wahi docs dobara (2x reads).
+      if (threshold <= 0) return MapEntry(collection, byId.values.toList());
 
       // Der se push hui entries (device offline tha): unka updatedAt purana hota hai, isliye upar wali
       // query unhein miss karti hai. pushedAt (cloud par aane ka waqt) se unhein bhi uthao.
@@ -570,9 +577,9 @@ class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing {
 
     lateFailed = false;
     PullDiagnostics.lateQueryFailed.clear();
-    final loaded = await Future.wait(pullCollections.map(loadSafe));
+    final loaded = await Future.wait(collections.map(loadSafe));
     if (!lateFailed) PullDiagnostics.lateQueryIssue = '';
-    return assemblePullResult(Map.fromEntries(loaded), since);
+    return Map.fromEntries(loaded);
   }
 
   bool? _cashierCache;

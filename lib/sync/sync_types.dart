@@ -135,6 +135,12 @@ abstract class BranchSharing {
 const branchSummaryCollection = 'branch_summary';
 const stockTransferCollection = 'stock_transfers';
 
+/// Bari (pehli / bohat purani) pull hisson mein: sirf [collections] ke docs (raw), taake har hissa apply ho kar
+/// yaad rahe aur net / timeout par agli sync wahin se chale (poora data dobara parh kar reads khatam na hon).
+abstract class ChunkedPull {
+  Future<Map<String, List<SyncDoc>>> pullPart(int since, List<String> collections);
+}
+
 abstract class SyncBackend {
   /// Ek queue entry Firestore par push. true = kamyab.
   Future<bool> push(SyncQueueEntry entry);

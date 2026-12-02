@@ -47,18 +47,29 @@ class Biometric {
   }
 
   /// Sirf phone ka PIN / pattern / password (ya fingerprint) — "Forgot password" ke liye.
-  static Future<bool> authenticateDeviceOwner({required String reason}) async {
-    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return false;
+  static Future<bool> authenticateDeviceOwner({required String reason}) async =>
+      await verifyDeviceOwner(reason: reason) == OwnerCheck.ok;
+
+  /// Phone: PIN / pattern / fingerprint. PC: Windows Hello (Windows PIN / chehra / fingerprint).
+  /// [OwnerCheck.noLock] = device par lock set hi nahi (ya ye platform nahi) — user ko saaf batana hai.
+  static Future<OwnerCheck> verifyDeviceOwner({required String reason}) async {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS || Platform.isWindows)) return OwnerCheck.noLock;
     AppLock.instance.suspendLock = true;
     try {
-      return await _auth.authenticate(
+      if (!await _auth.isDeviceSupported()) return OwnerCheck.noLock;
+      final ok = await _auth.authenticate(
         localizedReason: reason,
         options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
       );
-    } on PlatformException {
-      return false;
+      return ok ? OwnerCheck.ok : OwnerCheck.failed;
+    } on PlatformException catch (e) {
+      const noLock = {'NotAvailable', 'PasscodeNotSet', 'NotEnrolled', 'no_fragment_activity'};
+      return noLock.contains(e.code) ? OwnerCheck.noLock : OwnerCheck.failed;
     } finally {
       AppLock.instance.suspendLock = false;
     }
   }
 }
+
+/// "Forgot password" ki device jaanch ka nateeja.
+enum OwnerCheck { ok, failed, noLock }
