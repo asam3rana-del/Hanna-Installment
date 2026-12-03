@@ -104,6 +104,38 @@ abstract class SyncHeartbeat {
 /// Heartbeat documents ki collection.
 const String heartbeatCollection = 'branch_sync';
 
+/// Heartbeat document ka "kis collection mein kab badlao hua" hissa: `e` (epoch) + `col` ({collection: stamp}).
+typedef HeartbeatStamps = ({String epoch, Map<String, String> stamps});
+
+/// Heartbeat doc (`branch_sync/{branch}`) se per-collection stamps. Doc purani build ne likha (`e` / `col` nahi)
+/// ya khali => null (is surat mein poori pull hoti hai).
+HeartbeatStamps? parseHeartbeatStamps(Map<String, Object?>? m) {
+  if (m == null) return null;
+  final e = m['e'];
+  final col = m['col'];
+  if (e == null || col is! Map) return null;
+  final es = '$e';
+  if (es.isEmpty) return null;
+  return (epoch: es, stamps: {for (final x in col.entries) '${x.key}': '${x.value}'});
+}
+
+/// Per-collection heartbeat (optional, [SyncHeartbeat] ke upar): push ke baad sirf wahi collections ke stamps badlte
+/// hain jin mein likha gaya. Doosre devices sirf badli hui collections ko query karte hain (43 collections x 2 queries
+/// = 86 reads ki jagah 2-4). `e` (epoch) badle ya na ho (purani build ne doc overwrite kiya) to poori pull.
+abstract class SyncCollectionHeartbeat implements SyncHeartbeat {
+  /// Aakhri [readHeartbeat] ke waqt ke stamps (doc naye format mein nahi => null).
+  HeartbeatStamps? get lastStamps;
+
+  /// Push ke baad: sirf [collections] ke stamps (aur `at` / `n`) badlo. Doc naye format mein na ho to naya epoch.
+  Future<void> bumpCollections(Set<String> collections);
+}
+
+/// Naya epoch (heartbeat doc naye sire se banne par; doosre devices ek dafa poori pull karte hain).
+String newHeartbeatEpoch() => '${DateTime.now().microsecondsSinceEpoch}_${DateTime.now().millisecondsSinceEpoch % 9973}';
+
+/// Stamp ki qeemat (har bump par naya, bar bar badalne wali).
+int newHeartbeatStamp() => DateTime.now().microsecondsSinceEpoch;
+
 /// Branches ke darmiyan (v53): branch ka khulasa (maalik ka dashboard) + stock transfer. Asal data har branch ka
 /// alag hi rehta hai; yeh sirf do chhoti collections hain (firebase/firestore.rules).
 abstract class BranchSharing {

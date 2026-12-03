@@ -22,7 +22,7 @@ import 'sync_types.dart';
 /// `pushedAt` se der wali entries.
 ///
 /// FARQ: secure staff mode (callable functions) PC par nahi — Hanna Installment mein waise bhi band hai.
-class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing, ChunkedPull {
+class RestSyncApi implements SyncBackend, SyncCollectionHeartbeat, BranchSharing, ChunkedPull {
   RestSyncApi._();
   static final RestSyncApi instance = RestSyncApi._();
 
@@ -264,15 +264,48 @@ class RestSyncApi implements SyncBackend, SyncHeartbeat, BranchSharing, ChunkedP
 
   // ---------------------------------------------------------------- HEARTBEAT
 
+  HeartbeatStamps? _lastStamps;
+
+  @override
+  HeartbeatStamps? get lastStamps => _lastStamps;
+
   @override
   Future<String> readHeartbeat() async {
+    _lastStamps = null; // parh na saka / doc nahi => bump naya epoch likhega (sirf zyada pull, ghalat kabhi nahi)
     if (!await _ready()) throw StateError('cloud not ready');
     final branch = BranchConfigStore.current;
     if (branch.trim().isEmpty) throw StateError('no branch');
     final d = await _fs.getDoc(heartbeatCollection, branch);
     if (!d.exists) return '';
     final m = d.data() ?? const {};
+    _lastStamps = parseHeartbeatStamps(m);
     return '${m['at']}|${m['n']}';
+  }
+
+  @override
+  Future<void> bumpCollections(Set<String> collections) async {
+    if (!await _ready()) return;
+    final branch = BranchConfigStore.current;
+    if (branch.trim().isEmpty) return;
+    final project = await _fs.projectId();
+    final stamp = newHeartbeatStamp();
+    final col = <String, Object?>{for (final c in collections) c: stamp};
+    final base = <String, Object?>{
+      'branchId': branch,
+      'at': nowMs(),
+      'n': DateTime.now().microsecondsSinceEpoch % 1000000007,
+    };
+    if (_lastStamps != null) {
+      // Doc naye format mein: sirf in collections ke stamps merge (updateMask 'col.<naam>').
+      await _fs.commit([
+        _fs.updateWrite(project, heartbeatCollection, branch, {...base, 'col': col}, merge: true),
+      ]);
+    } else {
+      // Doc purani build ka / nahi hai: naya epoch + poora replace => doosre devices ek dafa poori pull karenge.
+      await _fs.commit([
+        _fs.updateWrite(project, heartbeatCollection, branch, {...base, 'e': newHeartbeatEpoch(), 'col': col}),
+      ]);
+    }
   }
 
   @override

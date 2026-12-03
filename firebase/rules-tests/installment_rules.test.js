@@ -121,6 +121,17 @@ test('heartbeat: own branch read / write with exactly branchId, at, n', async ()
   await assertSucceeds(setDoc(doc(db, 'branch_sync/b1'), { branchId: 'b1', at: 456, n: 8 }));
 });
 
+test('heartbeat: per-collection stamps (e = epoch string, col = map) allowed; wrong types rejected', async () => {
+  const db = liveAs('u1');
+  await assertSucceeds(
+    setDoc(doc(db, 'branch_sync/b1'), { branchId: 'b1', at: 1, n: 1, e: 'e1', col: { inst_payments: 5 } }));
+  // merge write (what the app's bumpCollections does on an existing new-format doc)
+  await assertSucceeds(
+    setDoc(doc(db, 'branch_sync/b1'), { branchId: 'b1', at: 2, n: 2, col: { customers: 6 } }, { merge: true }));
+  await assertFails(setDoc(doc(db, 'branch_sync/b1'), { branchId: 'b1', at: 3, n: 3, e: 123, col: {} }));
+  await assertFails(setDoc(doc(db, 'branch_sync/b1'), { branchId: 'b1', at: 3, n: 3, e: 'e1', col: 'x' }));
+});
+
 test('heartbeat: other branch, wrong branchId, extra fields are rejected', async () => {
   const db = liveAs('u1');
   await assertFails(getDoc(doc(db, 'branch_sync/b2')));

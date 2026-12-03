@@ -67,6 +67,19 @@ const List<String> pullCollections = [
   ...instPullCollections,
 ];
 
+/// Per-collection heartbeat: pichli pull ke stamps [stored] aur ab ke [cur] se wo collections jinhein dobara parhna hai
+/// ([pullCollections] ki tarteeb mein, taake parent pehle apply ho). `null` => faisla nahi ho sakta (stamps nahi, epoch
+/// badla ya purani build ne doc overwrite kiya) — poori pull karo. Khali list => kuch nahi badla.
+List<String>? changedCollectionsFor(HeartbeatStamps? stored, HeartbeatStamps? cur) {
+  if (stored == null || cur == null) return null;
+  if (stored.epoch != cur.epoch) return null;
+  final changed = <String>{};
+  cur.stamps.forEach((c, s) {
+    if (stored.stamps[c] != s) changed.add(c);
+  });
+  return [for (final c in pullCollections) if (changed.contains(c)) c];
+}
+
 /// Har collection ke documents (`byCollection[collectionName]`) se `PullResult` banao.
 /// `serverTime` = sab documents mein sab se bara numeric `updatedAt` (kam az kam `since`) — agli pull
 /// ka checkpoint. `updatedAt` ke baghair document checkpoint ko nahi badhata (Kotlin `?: continue`).

@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:hanna_installment/sync/clock_check.dart';
 import 'package:hanna_installment/models/misc_entities.dart';
+import 'package:hanna_installment/sync/sync_pull_plan.dart' show changedCollectionsFor;
 import 'package:hanna_installment/sync/sync_queue_dao.dart';
 import 'package:hanna_installment/sync/sync_repository.dart';
 import 'package:hanna_installment/sync/sync_types.dart';
@@ -70,6 +71,45 @@ class HeartbeatFake extends FakeBackend implements SyncHeartbeat {
 
   @override
   Future<void> bumpHeartbeat() async => hb = '${hb}x';
+}
+
+/// Per-collection heartbeat wala fake: `epoch` + `stamps` cloud ke; `oldFormat` = purani build ne doc overwrite kiya.
+class StampFake extends HeartbeatFake implements SyncCollectionHeartbeat, ChunkedPull {
+  String epoch = 'e1';
+  Map<String, String> stamps = {};
+  bool oldFormat = false;
+  bool failPart = false;
+  HeartbeatStamps? _seen;
+  final asked = <List<String>>[];
+  final bumped = <Set<String>>[];
+  StampFake({super.result});
+
+  @override
+  Future<String> readHeartbeat() async {
+    _seen = null;
+    final h = await super.readHeartbeat();
+    _seen = oldFormat ? null : (epoch: epoch, stamps: Map<String, String>.from(stamps));
+    return h;
+  }
+
+  @override
+  HeartbeatStamps? get lastStamps => _seen;
+
+  @override
+  Future<void> bumpCollections(Set<String> collections) async {
+    bumped.add(collections);
+    hb = '${hb}x';
+    for (final c in collections) {
+      stamps[c] = '${(int.tryParse(stamps[c] ?? '0') ?? 0) + 1}';
+    }
+  }
+
+  @override
+  Future<Map<String, List<SyncDoc>>> pullPart(int since, List<String> collections) async {
+    if (failPart) throw Exception('SocketException: connection reset');
+    asked.add(collections);
+    return {};
+  }
 }
 
 /// Firebase ki roz ki hadd khatam: heartbeat parhte hi resource-exhausted.
@@ -289,6 +329,130 @@ void main() {
       SyncRepository.nowMs = () => t0 + SyncRepository.fullPullEveryMs + 1;
       await SyncRepository.syncNow();
       expect(fake.pulls, 2);
+    });
+
+    // Pehli sync (checkpoint 0) hisson wali catch-up pull hoti hai (`pullPart`, `pull()` nahi) — usay yahan se aage
+    // ginte nahi: `fake.pulls` sirf poori `pull()` ginta hai, `fake.asked` sirf partial pull ke baad ka.
+    Future<StampFake> firstSyncDone() async {
+      final fake = StampFake(result: PullResult(serverTime: 9000));
+      SyncRepository.backend = fake;
+      await SyncRepository.syncNow();
+      fake.asked.clear();
+      expect(fake.pulls, 0);
+      return fake;
+    }
+
+    test('per-collection heartbeat: sirf badli hui collections pull (pull order mein), poori pull nahi', () async {
+      final fake = await firstSyncDone();
+      fake.hb = 'h2';
+      fake.stamps = {'inst_payments': '5'};
+      final r = await SyncRepository.syncNow();
+      expect(r.pulledOk, isTrue);
+      expect(fake.pulls, 0);
+      expect(fake.asked, [
+        ['inst_payments']
+      ]);
+      fake.hb = 'h3';
+      fake.stamps = {'inst_payments': '5', 'inst_plans': '3', 'customers': '7'};
+      await SyncRepository.syncNow();
+      expect(fake.pulls, 0);
+      expect(fake.asked.last, ['customers', 'inst_plans']); // inst_payments nahi badla; pull order (customers pehle)
+      await SyncRepository.syncNow(); // kuch nahi badla
+      expect(fake.asked.length, 2);
+    });
+
+    test('per-collection heartbeat: epoch badle / purani build ka doc / resync => poori pull', () async {
+      final fake = await firstSyncDone();
+      fake.hb = 'h2';
+      fake.epoch = 'e2';
+      await SyncRepository.syncNow();
+      expect(fake.pulls, 1);
+      fake.hb = 'h3';
+      fake.oldFormat = true;
+      await SyncRepository.syncNow();
+      expect(fake.pulls, 2);
+      fake.oldFormat = false;
+      fake.hb = 'h4';
+      await SyncRepository.syncNow(); // purani (oldFormat) pull par stamps nahi bache => poori pull, phir stamps yaad
+      expect(fake.pulls, 3);
+      fake.hb = 'h5';
+      fake.stamps = {'customers': '1'};
+      await SyncRepository.syncNow();
+      expect(fake.pulls, 3);
+      expect(fake.asked.last, ['customers']);
+      await SyncRepository.resetSyncCheckpoint(1234);
+      fake.hb = 'h6';
+      await SyncRepository.syncNow();
+      expect(fake.pulls, 4);
+      expect(fake.pulledSince, 1234);
+    });
+
+    test('per-collection heartbeat: apna push sirf apni collection ka stamp badle, apne data ki pull nahi', () async {
+      final fake = await firstSyncDone();
+      await q.enqueue(_e('mine')); // entityType 'customer' => collection 'customers'
+      await SyncRepository.syncNow();
+      expect(fake.bumped, [
+        {'customers'}
+      ]);
+      expect(fake.pulls, 0);
+      expect(fake.asked, isEmpty);
+      fake.hb = '${fake.hb}-other';
+      fake.stamps = {...fake.stamps, 'inst_items': '1'};
+      await SyncRepository.syncNow();
+      expect(fake.asked, [
+        ['inst_items'] // humari 'customers' wali tabdeeli "dekhi hui" thi
+      ]);
+    });
+
+    test('per-collection heartbeat: apne push ke dauran doosre device ne aur collection badli => wo bhi foran pull', () async {
+      final fake = await firstSyncDone();
+      await q.enqueue(_e('mine')); // customers
+      // Pre-flight ke baad, humare bump se pehle doosre device ne inst_items likha:
+      final orig = fake.stamps;
+      fake.stamps = {...orig, 'inst_items': '1'};
+      await SyncRepository.syncNow();
+      expect(fake.bumped, [
+        {'customers'}
+      ]);
+      expect(fake.asked, [
+        ['customers', 'inst_items'] // "dekha hua" nahi maana — dono foran
+      ]);
+    });
+
+    test('per-collection heartbeat: partial pull fail => stamps yaad nahi, agli sync wahi collections dobara', () async {
+      final fake = await firstSyncDone();
+      fake.hb = 'h2';
+      fake.stamps = {'inst_plans': '1'};
+      fake.failPart = true;
+      final bad = await SyncRepository.syncNow();
+      expect(bad.pulledOk, isFalse);
+      fake.failPart = false;
+      await SyncRepository.syncNow();
+      expect(fake.asked, [
+        ['inst_plans']
+      ]);
+    });
+
+    test('per-collection heartbeat: ghante ki poori pull phir bhi hoti hai', () async {
+      final fake = await firstSyncDone();
+      final t0 = SyncRepository.nowMs();
+      SyncRepository.nowMs = () => t0 + SyncRepository.fullPullEveryMs + 1;
+      fake.hb = 'h2';
+      fake.stamps = {'inst_plans': '1'};
+      await SyncRepository.syncNow();
+      expect(fake.pulls, 1);
+      expect(fake.asked, isEmpty);
+    });
+
+    test('changedCollectionsFor: epoch / stamps na hon => null; badli hui collections pull order mein', () {
+      const a = (epoch: 'e', stamps: {'inst_plans': '1', 'customers': '1'});
+      expect(changedCollectionsFor(null, a), isNull);
+      expect(changedCollectionsFor(a, null), isNull);
+      expect(changedCollectionsFor(a, (epoch: 'x', stamps: const {'customers': '1'})), isNull);
+      expect(changedCollectionsFor(a, a), isEmpty);
+      // 'zzz' pullCollections mein nahi => ignore; pull order: customers pehle, inst_plans baad mein
+      expect(changedCollectionsFor(a, (epoch: 'e', stamps: const {'inst_plans': '2', 'customers': '2', 'zzz': '1'})),
+          ['customers', 'inst_plans']);
     });
 
     test('branch code nahi => pulledOk false, checkpoint/apply nahi, push phir bhi hua', () async {

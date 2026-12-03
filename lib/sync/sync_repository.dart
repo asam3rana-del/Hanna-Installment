@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:math' show max;
 import '../utils/loc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
@@ -9,7 +10,8 @@ import '../services/demo_mode.dart';
 import 'clock_check.dart';
 import 'cloud_config_store.dart';
 import 'sync_queue_dao.dart';
-import 'sync_pull_plan.dart' show assemblePullResult, pullCollections, syncPullFullOverlap;
+import 'sync_pull_plan.dart' show assemblePullResult, changedCollectionsFor, pullCollections, syncPullFullOverlap;
+import 'sync_push_plan.dart' show collectionFor;
 import 'sync_types.dart';
 
 /// Kotlin `SyncRepository.kt` — SyncApi (Firestore) ko local DB se jorta hai.
@@ -28,8 +30,17 @@ class SyncRepository {
   /// Aakhri poori pull kab hui (ms).
   static const String prefsLastFullPull = 'sync_prefs.last_full_pull';
 
+  /// Aakhri dekhe hue per-collection heartbeat stamps (JSON `{e: epoch, s: {collection: stamp}}`, [SyncCollectionHeartbeat]).
+  static const String prefsLastStamps = 'sync_prefs.last_stamps';
+
+  /// Sirf-badli-hui-collections wali pull ka apna checkpoint (ms). Global [prefsLastSync] sirf poori pull badalti hai,
+  /// taake ghante wali poori pull ka overlap pehle jaisa rahe. Poori pull par hat jata hai.
+  static const String prefsPartialSince = 'sync_prefs.partial_since';
+
   /// Heartbeat wahi ho tab bhi itni der baad ek poori pull (koi purana build heartbeat na badle to bhi data aaye).
-  static const int fullPullEveryMs = 60 * 60 * 1000;
+  /// READS: 1 ghante se 3 ghante (poori pull = 43 collections x 2 queries har device par). Beech ke badlao per-collection
+  /// heartbeat se aate hain; ye sirf safety net hai.
+  static const int fullPullEveryMs = 3 * 60 * 60 * 1000;
 
   /// Bari pull (pehli dafa, ya [catchUpAfterMs] se koi kamyab poori pull nahi) hisson mein — progress yahan.
   static const String prefsCatchUp = 'sync_prefs.catch_up_v1';
@@ -87,6 +98,30 @@ class SyncRepository {
     final p = await SharedPreferences.getInstance();
     await p.setInt(prefsLastSync, timestampMillis);
     await p.remove(prefsLastHeartbeat); // agli sync zaroor poori pull kare
+    await p.remove(prefsLastStamps);
+    await p.remove(prefsPartialSince);
+  }
+
+  static Future<void> _saveStamps(SharedPreferences p, HeartbeatStamps? s) async {
+    if (s == null) {
+      await p.remove(prefsLastStamps);
+    } else {
+      await p.setString(prefsLastStamps, jsonEncode({'e': s.epoch, 's': s.stamps}));
+    }
+  }
+
+  static HeartbeatStamps? _loadStamps(SharedPreferences p) {
+    try {
+      final raw = p.getString(prefsLastStamps);
+      if (raw == null) return null;
+      final m = jsonDecode(raw) as Map;
+      final e = m['e'];
+      final st = m['s'];
+      if (e is! String || st is! Map) return null;
+      return (epoch: e, stamps: {for (final x in st.entries) '${x.key}': '${x.value}'});
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<int> lastSyncTime() async {
@@ -156,6 +191,7 @@ class SyncRepository {
 
     var pushed = 0;
     var failed = 0;
+    final pushedCollections = <String>{}; // per-collection heartbeat: jin collections mein is sync ne likha
     String? pushBlocked; // server ne push rad kiya (permission denied) — retryCount nahi barhta
 
     // ---- 0. PRE-FLIGHT (1 read) ----
@@ -208,6 +244,8 @@ class SyncRepository {
       if (ok) {
         await queue.markSynced(entry.id!);
         pushed++;
+        final pc = collectionFor(entry.entityType);
+        if (pc != null) pushedCollections.add(pc);
       } else {
         // Asli wajah lastError mein (Sync History / stuck list mein dikhti hai).
         await queue.markFailed(entry.id!, error);
@@ -220,7 +258,18 @@ class SyncRepository {
     if (pushed > 0 && hbApi != null) {
       // Doosre devices ko batao ke naya data aaya (na ho saka to wo ghante wali poori pull mein le lenge).
       try {
-        await hbApi.bumpHeartbeat().timeout(const Duration(seconds: 15));
+        final cb = hbApi is SyncCollectionHeartbeat ? hbApi as SyncCollectionHeartbeat : null;
+        if (cb != null && pushedCollections.isNotEmpty) {
+          try {
+            await cb.bumpCollections(pushedCollections).timeout(const Duration(seconds: 15));
+          } catch (_) {
+            // Naye fields (`e`, `col`) rules ne rad kiye (firestore.rules abhi deploy nahi hui) / net: purana tareeqa,
+            // taake doosre devices ko heartbeat phir bhi badle (wo poori pull karenge, data kabhi nahi chhootta).
+            await hbApi.bumpHeartbeat().timeout(const Duration(seconds: 15));
+          }
+        } else {
+          await hbApi.bumpHeartbeat().timeout(const Duration(seconds: 15)); // purana tareeqa: sab devices poori pull
+        }
         // READS FIX: push se pehle heartbeat wahi tha jo humne aakhri pull par dekha (kisi aur ne kuch nahi badla)
         // => naya heartbeat sirf humara apna hai; use "dekha hua" maan lo, taake apne hi data ki poori pull
         // (43 collections) na ho. Beech mein kisi aur ka badlao ghante wali poori pull (overlap ke saath) le aati hai.
@@ -228,8 +277,19 @@ class SyncRepository {
         final stored = p0.getString(prefsLastHeartbeat);
         if (hbBefore != null && hbBefore.isNotEmpty && stored != null && hbBefore == stored) {
           final mine = await hbApi.readHeartbeat().timeout(const Duration(seconds: 15));
-          if (mine.isNotEmpty) {
+          // FIX (review): pre-flight aur humare bump ke beech kisi aur device ne doosri collection badli ho to us ka
+          // stamp bhi badla hoga. Tab "dekha hua" mat maano — warna wo badlao 3 ghante wali poori pull tak na aata.
+          // Pull step heartbeat dobara parhega aur sirf badli hui collections (humari + unki) layega.
+          final post = hbApi is SyncCollectionHeartbeat ? (hbApi as SyncCollectionHeartbeat).lastStamps : null;
+          final pre = _loadStamps(p0);
+          final othersChanged = post != null &&
+              pre != null &&
+              post.epoch == pre.epoch &&
+              post.stamps.entries.any((e) => !pushedCollections.contains(e.key) && pre.stamps[e.key] != e.value);
+          if (mine.isNotEmpty && !othersChanged) {
             await p0.setString(prefsLastHeartbeat, mine);
+            // Beech mein kisi aur ne kuch nahi badla => ab ke stamps = purane + humare apne. Wohi "dekhe hue".
+            await _saveStamps(p0, post);
             hbKnown = mine;
           }
         }
@@ -255,6 +315,8 @@ class SyncRepository {
     }
     final lastFull = p.getInt(prefsLastFullPull) ?? 0;
     final sinceFull = nowMs() - lastFull;
+    // Is heartbeat ke saath parhe hue per-collection stamps (jis heartbeat par ye pull chal rahi hai wahi).
+    final stampsAtRead = hbApi is SyncCollectionHeartbeat ? (hbApi as SyncCollectionHeartbeat).lastStamps : null;
     if (!force &&
         heartbeat != null &&
         heartbeat.isNotEmpty &&
@@ -265,6 +327,59 @@ class SyncRepository {
       await queue.pruneSynced(nowMs() - pruneAfterMs);
       _runAfterSync();
       return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: true, pushError: pushBlocked);
+    }
+
+    // ---- 2a. SIRF BADLI HUI COLLECTIONS (per-collection heartbeat) ----
+    // Heartbeat badla magar epoch wahi hai: kaun si collections ke stamps badle wahi query karo (43 x 2 = 86 reads ki
+    // jagah aam taur par 2-4). Stamps / epoch na mile (purani build ne doc overwrite kiya, pehli dafa, resync) ya ghante
+    // wali poori pull ka waqt ho => neeche wali poori pull. Poori pull ghante mein ek dafa hamesha hoti hai (safety net).
+    if (!force &&
+        api is ChunkedPull &&
+        stampsAtRead != null &&
+        heartbeat != null &&
+        heartbeat.isNotEmpty &&
+        since > 0 &&
+        sinceFull >= 0 &&
+        sinceFull < fullPullEveryMs &&
+        p.getString(prefsCatchUp) == null) {
+      final changed = changedCollectionsFor(_loadStamps(p), stampsAtRead);
+      if (changed != null) {
+        final partialSince = max(since, p.getInt(prefsPartialSince) ?? 0);
+        final partStartedAt = nowMs();
+        var receivedPart = 0;
+        if (changed.isNotEmpty) {
+          syncPullFullOverlap = false; // 10 min overlap (bara 1 ghante wala sirf poori pull par)
+          final Map<String, List<SyncDoc>> part;
+          try {
+            part = await (api as ChunkedPull)
+                .pullPart(partialSince, changed)
+                .timeout(Duration(seconds: Platform.isWindows ? 200 : 90));
+          } on BranchNotConfiguredException catch (e) {
+            return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: false, error: pushBlocked ?? e.message);
+          } catch (e) {
+            return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: false, error: _pullError(api, e));
+          }
+          final res = assemblePullResult(part, partialSince);
+          await api.applyServerChanges(db, res);
+          final repair = afterApply;
+          if (repair != null) {
+            try {
+              await repair(db);
+            } catch (_) {/* sync kabhi nahi rukti */}
+          }
+          for (final l in part.values) {
+            receivedPart += l.length;
+          }
+          await p.setInt(prefsPartialSince, res.serverTime < partStartedAt ? res.serverTime : partStartedAt);
+        }
+        // Yahan tak koi ghalti nahi: ab ke stamps "dekhe hue" (ghalti par purane rehte hain => agli sync dobara).
+        await p.setString(prefsLastHeartbeat, heartbeat);
+        await _saveStamps(p, stampsAtRead);
+        await queue.pruneSynced(nowMs() - pruneAfterMs);
+        _runAfterSync();
+        return SyncResult(
+            pushedCount: pushed, failedCount: failed, pulledOk: true, pushError: pushBlocked, otherReceived: receivedPart);
+      }
     }
 
     // ---- 2b. CATCH-UP (bari pull hisson mein) ----
@@ -285,9 +400,12 @@ class SyncRepository {
       await p.setInt(prefsLastFullPull, nowMs());
       if (heartbeat != null && heartbeat.isNotEmpty) {
         await p.setString(prefsLastHeartbeat, heartbeat);
+        await _saveStamps(p, stampsAtRead);
       } else {
         await p.remove(prefsLastHeartbeat);
+        await p.remove(prefsLastStamps);
       }
+      await p.remove(prefsPartialSince);
       await queue.pruneSynced(nowMs() - pruneAfterMs);
       _runAfterSync();
       return SyncResult(pushedCount: pushed, failedCount: failed, pulledOk: true, pushError: pushBlocked, otherReceived: cu.received);
@@ -324,9 +442,12 @@ class SyncRepository {
     await p.setInt(prefsLastFullPull, nowMs());
     if (heartbeat != null && heartbeat.isNotEmpty) {
       await p.setString(prefsLastHeartbeat, heartbeat);
+      await _saveStamps(p, stampsAtRead);
     } else {
       await p.remove(prefsLastHeartbeat);
+      await p.remove(prefsLastStamps);
     }
+    await p.remove(prefsPartialSince);
 
     // Safai: 7 din se purani synced queue rows.
     await queue.pruneSynced(nowMs() - pruneAfterMs);

@@ -30,7 +30,7 @@ import 'sync_types.dart';
 /// STATUS: HEADER + PUSH + PULL + APPLY (hissa 1 + 2, sab 20 collections) + branch cleanup
 /// (count/delete) — `SyncApi.kt` mukammal. Wiring `installSyncWiring()` (settings_sync.dart) se main() mein
 /// hoti hai: `SyncRepository.backend = SyncApi.instance`, `afterApply = mergeOwnDuplicateExpenses`.
-class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing, ChunkedPull {
+class SyncApi implements SyncBackend, SyncCollectionHeartbeat, BranchSharing, ChunkedPull {
   SyncApi._();
   static final SyncApi instance = SyncApi._();
 
@@ -62,14 +62,21 @@ class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing, ChunkedPull 
 
   // ---------------------------------------------------------------- HEARTBEAT ([SyncHeartbeat])
 
+  HeartbeatStamps? _lastStamps;
+
+  @override
+  HeartbeatStamps? get lastStamps => _lastStamps;
+
   @override
   Future<String> readHeartbeat() async {
+    _lastStamps = null; // parh na saka / doc nahi => bump naya epoch likhega (sirf zyada pull, ghalat kabhi nahi)
     final fs = await firestoreFor();
     if (fs == null) throw StateError('cloud not ready');
     final branch = BranchConfigStore.current;
     final snap = await fs.collection(heartbeatCollection).doc(branch).get(const GetOptions(source: Source.server));
     if (!snap.exists) return '';
     final m = snap.data() ?? const <String, dynamic>{};
+    _lastStamps = parseHeartbeatStamps(m);
     final at = m['at'];
     final atS = at is Timestamp ? at.millisecondsSinceEpoch.toString() : '$at';
     return '$atS|${m['n']}';
@@ -85,6 +92,28 @@ class SyncApi implements SyncBackend, SyncHeartbeat, BranchSharing, ChunkedPull 
       'at': DateTime.now().millisecondsSinceEpoch,
       'n': DateTime.now().microsecondsSinceEpoch % 1000000007,
     });
+  }
+
+  @override
+  Future<void> bumpCollections(Set<String> collections) async {
+    final fs = await firestoreFor();
+    if (fs == null) return;
+    final branch = BranchConfigStore.current;
+    final stamp = newHeartbeatStamp();
+    final col = <String, Object?>{for (final c in collections) c: stamp};
+    final ref = fs.collection(heartbeatCollection).doc(branch);
+    final base = <String, Object?>{
+      'branchId': branch,
+      'at': DateTime.now().millisecondsSinceEpoch,
+      'n': DateTime.now().microsecondsSinceEpoch % 1000000007,
+    };
+    if (_lastStamps != null) {
+      // Doc naye format mein: sirf in collections ke stamps merge (baqi collections ke stamps wahi rehte hain).
+      await ref.set({...base, 'col': col}, SetOptions(merge: true));
+    } else {
+      // Doc purani build ka / nahi hai: naya epoch + poora replace => doosre devices ek dafa poori pull karenge.
+      await ref.set({...base, 'e': newHeartbeatEpoch(), 'col': col});
+    }
   }
 
   // ---------------------------------------------------------------- BRANCHES ([BranchSharing])
