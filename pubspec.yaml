@@ -1,7 +1,7 @@
 name: hanna_installment
 description: "Hanna Installment — qist (installment) software for shops (Android + Windows + iOS), built on the Hanna POS codebase."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+1
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

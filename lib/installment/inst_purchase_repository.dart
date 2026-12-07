@@ -5,6 +5,7 @@ import '../license/license_service.dart';
 import '../models/misc_entities.dart' show CashTransaction;
 import '../services/session.dart';
 import '../sync/sync_queue_helper.dart';
+import 'inst_period_lock.dart';
 import 'inst_models.dart';
 import 'inst_repository.dart';
 import 'inst_sync.dart';
@@ -154,6 +155,7 @@ class InstPurchaseRepository {
   }) async {
     await LicenseService.instance.requireWritable(); // license khatam / tareekh ghalat => sirf dekhna
     _requireManager();
+    await InstPeriodLock.check(purchaseDate ?? DateTime.now().millisecondsSinceEpoch);
     if (items.isEmpty) throw ArgumentError('Kam az kam ek piece shamil karein.');
     if (!paidNow.isFinite || paidNow < 0) throw ArgumentError('Di gayi raqam theek nahi.');
     if (method != 'cash' && method != 'bank') throw ArgumentError('Cash ya Bank chunein.');
@@ -302,6 +304,7 @@ class InstPurchaseRepository {
   Future<void> cancelReturn(PurchaseReturn r) async {
     await LicenseService.instance.requireWritable();
     _requireManager();
+    await InstPeriodLock.check(r.returnedAt);
     final db = await AppDatabase.instance.database;
     final now = _now();
     await db.transaction((txn) async {
@@ -339,6 +342,8 @@ class InstPurchaseRepository {
   Future<void> updatePurchase(InstPurchase p, {required String billNo, required int purchaseDate, required String note}) async {
     await LicenseService.instance.requireWritable();
     _requireManager();
+    await InstPeriodLock.check(p.purchaseDate);
+    await InstPeriodLock.check(purchaseDate);
     final db = await AppDatabase.instance.database;
     final now = _now();
     final day = _dayStart(purchaseDate);
@@ -360,6 +365,7 @@ class InstPurchaseRepository {
   Future<void> deletePurchase(InstPurchase p) async {
     await LicenseService.instance.requireWritable();
     _requireManager();
+    await InstPeriodLock.check(p.purchaseDate);
     final db = await AppDatabase.instance.database;
     final items = await purchaseItems(p.id);
     if (items.any((i) => !i.inStock)) {
@@ -451,6 +457,7 @@ class InstPurchaseRepository {
   }) async {
     await LicenseService.instance.requireWritable(); // license khatam / tareekh ghalat => sirf dekhna
     _requireManager();
+    await InstPeriodLock.check(paidAt ?? DateTime.now().millisecondsSinceEpoch);
     if (!amount.isFinite || amount <= 0) throw ArgumentError('Raqam likhein.');
     if (method != 'cash' && method != 'bank') throw ArgumentError('Cash ya Bank chunein.');
     final db = await AppDatabase.instance.database;
@@ -531,6 +538,7 @@ class InstPurchaseRepository {
   Future<void> deletePayment(InstSupplierPayment p) async {
     await LicenseService.instance.requireWritable();
     _requireManager();
+    await InstPeriodLock.check(p.paidAt);
     final db = await AppDatabase.instance.database;
     await db.transaction((txn) async {
       await InstSync.enqueueDeleteRow(txn, instSupplierPaymentType, 'inst_supplier_payments', 'id', p.id);

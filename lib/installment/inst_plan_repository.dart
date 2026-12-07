@@ -8,6 +8,7 @@ import '../models/misc_entities.dart' show CashTransaction;
 import '../services/session.dart';
 import '../sync/device_tag.dart';
 import '../sync/sync_queue_helper.dart';
+import 'inst_period_lock.dart';
 import 'inst_opening_balance.dart';
 import 'inst_models.dart';
 import 'inst_plan_math.dart';
@@ -452,6 +453,7 @@ class InstPlanRepository {
       double discount = 0,
       bool allowRecentDuplicate = false}) async {
     await LicenseService.instance.requireWritable(); // license khatam / tareekh ghalat => sirf dekhna
+    await InstPeriodLock.check(paidAt ?? _now()); // band mahine mein nayi wasooli nahi
     if (!amount.isFinite || amount < 0 || !fine.isFinite || fine < 0 || !discount.isFinite || discount < 0) {
       throw ArgumentError('Raqam theek nahi.');
     }
@@ -517,6 +519,7 @@ class InstPlanRepository {
     await LicenseService.instance.requireWritable(); // license khatam / tareekh ghalat => sirf dekhna
     if (!Session.isAdminOrManager) throw ArgumentError('Sirf Admin / Manager payment hata sakta hai.');
     if (p.kind == payAdvance) throw ArgumentError('Advance plan ke saath hai — plan delete karein.');
+    await InstPeriodLock.check(p.paidAt);
     // Discount ki cash row nahi hoti; _deleteCash phir bhi reference se dhoondta hai (kuch nahi milta) — theek.
     final db = await AppDatabase.instance.database;
     await db.transaction((txn) async {
@@ -614,6 +617,8 @@ class InstPlanRepository {
     await LicenseService.instance.requireWritable(); // license khatam / tareekh ghalat => sirf dekhna
     if (!Session.isAdmin) throw ArgumentError('Sirf Admin plan delete kar sakta hai.');
     final db = await AppDatabase.instance.database;
+    final pc = await db.query('inst_plans', columns: ['createdAt'], where: 'id = ?', whereArgs: [planId], limit: 1);
+    if (pc.isNotEmpty) await InstPeriodLock.check(((pc.first['createdAt'] as num?) ?? 0).toInt());
     await db.transaction((txn) async {
       final n = Sqflite.firstIntValue(await txn.rawQuery(
               "SELECT COUNT(*) FROM inst_payments WHERE planId = ? AND kind = '$payInstallment'", [planId])) ??

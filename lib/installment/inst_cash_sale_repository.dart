@@ -8,6 +8,7 @@ import '../models/misc_entities.dart' show CashTransaction;
 import '../services/session.dart';
 import '../sync/device_tag.dart';
 import '../sync/sync_queue_helper.dart';
+import 'inst_period_lock.dart';
 import 'inst_models.dart';
 import 'inst_repository.dart';
 import 'inst_sync.dart';
@@ -34,6 +35,7 @@ class InstCashSaleRepository {
     int? soldAt,
   }) async {
     await LicenseService.instance.requireWritable(); // license khatam / tareekh ghalat => sirf dekhna
+    await InstPeriodLock.check(soldAt ?? DateTime.now().millisecondsSinceEpoch);
     if (!price.isFinite || price <= 0) throw ArgumentError('Qeemat likhein.');
     if (method != 'cash' && method != 'bank') throw ArgumentError('Cash ya Bank chunein.');
     if (!phoneValid(phone)) throw ArgumentError('Phone number theek nahi (03xx xxxxxxx).');
@@ -134,6 +136,7 @@ class InstCashSaleRepository {
   /// Ghalat sale wapas: piece dobara stock mein, cash row hat'ti hai.
   Future<void> cancel(InstCashSale s) async {
     await LicenseService.instance.requireWritable();
+    await InstPeriodLock.check(s.soldAt);
     if (!Session.isAdminOrManager) throw ArgumentError('Sirf Admin / Manager sale wapas kar sakta hai.');
     final db = await AppDatabase.instance.database;
     final now = _now();

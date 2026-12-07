@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_info.dart';
+import '../services/support_report.dart';
 import '../utils/loc.dart';
 
 /// About / Privacy / Support — Play Store policy: privacy policy ka link app ke andar bhi hona chahiye,
@@ -61,6 +62,17 @@ class AboutScreen extends StatelessWidget {
           title: Text(Loc.t('Privacy Policy', 'پرائیویسی پالیسی')),
           subtitle: const Text(AppInfo.privacyPolicyUrl),
           onTap: () => _open(context, Uri.parse(AppInfo.privacyPolicyUrl)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.support_agent_outlined),
+          title: Text(Loc.t('Report a problem (WhatsApp)', 'مسئلہ بھیجیں (واٹس ایپ)')),
+          subtitle: Text(Loc.t('Sends version, sync status and last error — no customer data',
+              'ورژن، سنک کی حالت اور آخری غلطی جاتی ہے — کسٹمر کا ڈیٹا نہیں')),
+          onTap: () async {
+            final text = await SupportReport.build();
+            if (!context.mounted) return;
+            await _open(context, Uri.parse('https://wa.me/${AppInfo.supportWhatsAppIntl}?text=${Uri.encodeComponent(text)}'));
+          },
         ),
         ListTile(
           leading: const Icon(Icons.chat_outlined),

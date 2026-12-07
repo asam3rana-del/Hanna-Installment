@@ -38,6 +38,7 @@ class SyncQueueHelper {
   static const Set<String> syncedAppSettingKeys = {
     'shop_name', 'shop_owner', 'shop_phone', 'shop_address', 'receipt_footer', 'currency', 'tax_percent',
     'payment_info', // Raast / JazzCash / bank — wasooli reminders ke neeche (PaymentInfo)
+    'inst_lock_until', // Installment: mahina band (InstPeriodLock) — sab phones par ek jaisa
   };
 
   /// Sync hone wali app_settings key? (fixed whitelist).

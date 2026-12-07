@@ -693,14 +693,16 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
                 const InstHomeSearch(),
                 statsRow,
                 const SizedBox(height: 16),
+                // Tablet (640+): PC jaisa chhota tile (icon bayen, naam dayen) — pehle lambe tile mein beech ki jagah
+                // khali rehti thi aur aadhe tiles neeche scroll mein chhup jate. Phone par wahi purana tile.
                 GridView.count(
-                  crossAxisCount: cols,
+                  crossAxisCount: width >= 640 ? (width >= 1000 ? 3 : 2) : cols,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   mainAxisSpacing: 12,
                   crossAxisSpacing: 12,
-                  childAspectRatio: 1.15,
-                  children: [for (final t in tiles) _tile(p, t)],
+                  childAspectRatio: width >= 640 ? 3.0 : 1.15,
+                  children: [for (final t in tiles) width >= 640 ? _deskTile(p, t) : _tile(p, t)],
                 ),
                 if (Session.isAdminOrManager) const InstTrendChart(),
               ],
