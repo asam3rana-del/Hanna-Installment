@@ -525,6 +525,7 @@ class _NewInstallmentScreenState extends State<NewInstallmentScreen> {
     if (it == null || it.id == null) return instToast(context, Loc.t('Choose an item.', 'سامان چنیں۔'));
     final price = instParse(_cash.text);
     if (price <= 0) return instToast(context, Loc.t('Write the price.', 'قیمت لکھیں۔'));
+    if (!await instLossCheck(context, price: price, cost: it.costPrice) || !mounted) return;
     final c = _customer;
     setState(() => _saving = true);
     try {
@@ -557,6 +558,7 @@ class _NewInstallmentScreenState extends State<NewInstallmentScreen> {
     final q = _quote()!;
     if (!await instRiskCheck(context, c.id, guarantorIds: [for (final id in _gSel) id])) return; // blacklist / saman wapas / zamin
     if (!mounted) return;
+    if (!await instLossCheck(context, price: q.totalPrice, cost: it.costPrice) || !mounted) return;
 
     // Kaghzat / tasveerein ki kami: rokte nahi, poochte hain.
     final issues = <String>[];

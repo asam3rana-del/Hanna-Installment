@@ -99,6 +99,7 @@
 | ChatGPT audit (7 Dec, Phase 1) Finding 1: doosri / teesri tabdeeli par beech wale hisse ki munafa rate ghalat (30% ki jagah 27.27%) | ✅ Sahi tha. `freezeProfitHistory` ab saari wasooli se rate nikalta hai. Kul munafa pehle bhi barabar tha, ab mahinon mein bhi theek (`inst_reports.dart`; test `profit_history_test.dart` "doosri tabdeeli") |
 | Finding 2: reschedule / exchange purane parhe plan par | ✅ Transaction ke andar `_assertPlanUnchanged`: beech mein wasooli / qeemat / status badla to rok kar "dobara kholein" |
 | Finding 3: exchange mein naya piece do plans mein | ✅ Shart wala update `UPDATE inst_items ... WHERE status = in_stock` — 1 row na badli to rok |
+| Deep assessment (7 Dec): catch-up kai syncs mein mukammal ho to aakhri heartbeat / stamps "dekhe hue" save ho jate — pehle hisson ke baad un ki tabdeeli 3 ghante tak miss | ✅ `_catchUp` ab `resumed` batata hai; aisi soorat mein heartbeat / stamps save nahi, agli sync khud poori (since se) pull |
 | Password bhoolna: PC par "Forgot password" hamesha "Phone verification failed" (sirf Android/iOS tha) | Ab PC par Windows Hello (Windows PIN); lock set na ho to saaf paigham; maalik ka **Recovery Code** (pehla admin banate waqt + Users screen se naya; sirf hash, is device par, sync nahi) (`lib/services/biometric.dart` `verifyDeviceOwner`, `lib/services/recovery_code.dart`, `login_screen.dart` `_forgotPassword`; test `test/recovery_code_test.dart`) |
 
 ## E. Sirf maalik ke kaam (code nahi)

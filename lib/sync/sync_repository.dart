@@ -398,7 +398,9 @@ class SyncRepository {
       }
       await p.setInt(prefsLastSync, cu.checkpoint);
       await p.setInt(prefsLastFullPull, nowMs());
-      if (heartbeat != null && heartbeat.isNotEmpty) {
+      // Catch-up kai syncs mein hua ho to aakhri heartbeat "dekha hua" na maano: pehle hisson ke baad un
+      // collections mein jo badla wo is heartbeat mein shamil hai lekin parha nahi gaya. Agli sync khud dekh legi.
+      if (heartbeat != null && heartbeat.isNotEmpty && !cu.resumed) {
         await p.setString(prefsLastHeartbeat, heartbeat);
         await _saveStamps(p, stampsAtRead);
       } else {
@@ -499,7 +501,7 @@ class SyncRepository {
   /// Hissa war pull. Progress (prefs): kis `since` ke liye, pehle hisse ka start, ab tak ka sab se naya updatedAt,
   /// mukammal hisse. Aakhri checkpoint = min(sab se naya doc, pehle hisse ka start) — beech mein badle docs agli
   /// pull (overlap ke sath) mein aa jate hain.
-  static Future<({bool done, int checkpoint, int received, int parts, int total, String? error})> _catchUp(
+  static Future<({bool done, int checkpoint, int received, int parts, int total, String? error, bool resumed})> _catchUp(
       ChunkedPull chunked, SyncBackend api, Database db, SharedPreferences p, int since) async {
     final groups = catchUpGroups();
     Map<String, Object?> prog = {};
@@ -511,6 +513,7 @@ class SyncRepository {
       prog = {'since': since, 'n': groups.length, 'start': 0, 'maxT': since, 'done': <int>[]};
     }
     final done = <int>{for (final x in (prog['done'] as List? ?? const [])) if (x is num) x.toInt()};
+    final resumed = done.isNotEmpty; // pichhli sync(s) mein kuch hisse aa chuke
     var start = (prog['start'] as num?)?.toInt() ?? 0;
     var maxT = (prog['maxT'] as num?)?.toInt() ?? since;
     final began = nowMs();
@@ -519,7 +522,7 @@ class SyncRepository {
     for (var g = 0; g < groups.length; g++) {
       if (done.contains(g)) continue;
       if (ranNow > 0 && nowMs() - began > catchUpBudgetMs) {
-        return (done: false, checkpoint: 0, received: received, parts: done.length, total: groups.length, error: null);
+        return (done: false, checkpoint: 0, received: received, parts: done.length, total: groups.length, error: null, resumed: resumed);
       }
       final startedAt = nowMs();
       if (start == 0) start = startedAt;
@@ -528,7 +531,7 @@ class SyncRepository {
       try {
         part = await chunked.pullPart(since, groups[g]).timeout(Duration(seconds: Platform.isWindows ? 200 : 90));
       } catch (e) {
-        return (done: false, checkpoint: 0, received: received, parts: done.length, total: groups.length, error: _pullError(api, e));
+        return (done: false, checkpoint: 0, received: received, parts: done.length, total: groups.length, error: _pullError(api, e), resumed: resumed);
       }
       final res = assemblePullResult(part, since);
       await api.applyServerChanges(db, res);
@@ -543,7 +546,7 @@ class SyncRepository {
     await p.remove(prefsCatchUp);
     // Koi doc hi nahi (khali branch): pehle hisse ka start.
     final cp = maxT > since ? (maxT < start ? maxT : start) : start;
-    return (done: true, checkpoint: cp, received: received, parts: groups.length, total: groups.length, error: null);
+    return (done: true, checkpoint: cp, received: received, parts: groups.length, total: groups.length, error: null, resumed: resumed);
   }
 
 }

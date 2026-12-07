@@ -967,7 +967,8 @@ class InstPlanRepository {
           "SELECT COALESCE(SUM(amount + fine), 0) AS v FROM inst_payments WHERE paidAt >= ? AND paidAt < ? AND kind != '$payDiscount'",
           [from, to]));
       final pr = await profit(from: from, to: to);
-      out.add(MonthPoint(monthStart: from, sale: planSale + cash, collected: got + cash, profit: pr.realizedProfit));
+      // Munafa = qist ka munafa + jurmana + naqd sale ka munafa (Sale mein naqd sale pehle se shamil thi).
+      out.add(MonthPoint(monthStart: from, sale: planSale + cash, collected: got + cash, profit: pr.grossProfit));
     }
     return out;
   }

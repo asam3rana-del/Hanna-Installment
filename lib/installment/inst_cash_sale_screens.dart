@@ -218,6 +218,7 @@ class _InstNewCashSaleScreenState extends State<InstNewCashSaleScreen> {
   Future<void> _save() async {
     final it = _item;
     if (it == null || _saving) return;
+    if (!await instLossCheck(context, price: instParse(_price.text), cost: it.costPrice) || !mounted) return;
     setState(() => _saving = true);
     try {
       final id = await InstCashSaleRepository.instance.sell(

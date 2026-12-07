@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/theme_manager.dart';
+import '../utils/loc.dart';
 
 /// Installment screens ke chhote mushtarka widgets (workers_screen jaisa flat design: navy header, safed cards).
 
@@ -127,3 +128,26 @@ const kShowProfitOutsideReports = false;
 
 /// Scan se sale / purchase (dukaandar ki farmaish par Step 31 mein chhupaya tha; ab wapas on). false = chhupao.
 const kShowScan = true;
+
+/// Qeemat khareed se kam (nuqsan)? Pooch lo — aksar khareed ghalat likhi hoti hai (maslan ek zero zyada).
+/// true = aage barho. Khareed maloom na ho (0) to koi sawal nahi.
+Future<bool> instLossCheck(BuildContext context, {required double price, required double cost}) async {
+  if (cost <= 0 || price <= 0 || price >= cost - 0.5) return true;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.trending_down, color: Colors.red, size: 32),
+      title: Text(Loc.t('Loss on this sale', 'اس سیل میں نقصان')),
+      content: Text(Loc.t(
+          'Price ${instRs(price)} is less than the purchase cost ${instRs(cost)}.\nLoss: ${instRs(cost - price)}\n\nCheck that the item\'s purchase price is correct.',
+          'قیمت ${instRs(price)} خرید ${instRs(cost)} سے کم ہے۔\nنقصان: ${instRs(cost - price)}\n\nدیکھ لیں کہ سامان کی خرید قیمت ٹھیک لکھی ہے۔')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(Loc.t('Go back', 'واپس'))),
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(Loc.t('Save anyway', 'پھر بھی محفوظ'), style: const TextStyle(color: Colors.red))),
+      ],
+    ),
+  );
+  return go == true;
+}
