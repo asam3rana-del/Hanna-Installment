@@ -221,6 +221,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Gradle ka download cache: har build par Maven Central se dobara na mangwaye
+      # (wahan "429 Too Many Requests" aa kar build fail hoti thi).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -264,7 +274,13 @@ jobs:
       # License ki hifazat: --obfuscate (class / function ke naam mit jate hain, APK khol kar license check dhoondhna
       # mushkil). Crash ke stack trace padhne ke liye symbols artifact "android-debug-info" mein.
       # APP_BUILD: app ko apna build number pata ho (update check: naya build > is ka build).
-      - run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --obfuscate --split-debug-info=build/debug-info
+      # Network (429 / timeout) par 3 dafa tak, 60s ruk kar.
+      - run: |
+          for i in 1 2 3; do
+            flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --obfuscate --split-debug-info=build/debug-info && exit 0
+            echo "APK build try $i fail — 60s baad dobara"; sleep 60
+          done
+          exit 1
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
