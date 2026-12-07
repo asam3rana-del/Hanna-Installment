@@ -638,6 +638,26 @@ class InstPlanRepository {
     _changed();
   }
 
+  /// Transaction ke andar: jab se screen ne plan parha, us ke baad (maslan doosre phone ki wasooli sync hui)
+  /// payments / qeemat badle hon to rok do — purane baqi par naya schedule na bane (audit 7 Dec).
+  static Future<void> _assertPlanUnchanged(DatabaseExecutor txn, PlanView v) async {
+    final r = (await txn.rawQuery(
+            'SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS s FROM inst_payments WHERE planId = ?', [v.plan.id]))
+        .first;
+    final n = ((r['n'] as num?) ?? 0).toInt();
+    final s = ((r['s'] as num?) ?? 0).toDouble();
+    final sum0 = v.payments.fold<double>(0, (a, x) => a + x.amount);
+    final p = await txn.query('inst_plans', columns: ['totalPrice', 'status'], where: 'id = ?', whereArgs: [v.plan.id], limit: 1);
+    final changed = p.isEmpty ||
+        n != v.payments.length ||
+        (s - sum0).abs() > 0.009 ||
+        (((p.first['totalPrice'] as num?) ?? 0).toDouble() - v.plan.totalPrice).abs() > 0.009 ||
+        (p.first['status'] as String?) != v.plan.status;
+    if (changed) {
+      throw ArgumentError('Plan abhi abhi badla hai (nayi wasooli / sync). Plan dobara khol kar phir koshish karein.');
+    }
+  }
+
   /// Qisten dobara banana (Step 17, admin / manager). Ada hissa wahi, baqi + [extra] (izafi charge = munafa)
   /// [count] nayi qiston mein [firstDue] se. Plan ki ginti / waqfa / kul raqam / munafa bhi badalte hain; note mein record.
   Future<void> reschedule(int planId,
@@ -654,6 +674,7 @@ class InstPlanRepository {
     final x = (extra * 100).roundToDouble() / 100;
     final db = await AppDatabase.instance.database;
     await db.transaction((txn) async {
+      await _assertPlanUnchanged(txn, v);
       await txn.delete('inst_schedule', where: 'planId = ?', whereArgs: [planId]);
       for (var i = 0; i < lines.length; i++) {
         await txn.insert('inst_schedule', {'planId': planId, 'seq': i + 1, 'dueDate': lines[i].$1, 'amount': lines[i].$2});
@@ -710,6 +731,11 @@ class InstPlanRepository {
     final costDiff = newItem.costPrice - v.plan.costPrice;
     final oldItemId = v.plan.itemId;
     await db.transaction((txn) async {
+      await _assertPlanUnchanged(txn, v);
+      // Naya piece abhi bhi stock mein? Shart wala update — do plan ek hi piece na le saken.
+      final took = await txn.rawUpdate('UPDATE inst_items SET status = ?, updatedAt = ? WHERE id = ? AND status = ?',
+          [itemSold, _now(), newItemId, itemInStock]);
+      if (took != 1) throw ArgumentError('Ye piece ab stock mein nahi (kisi aur plan / sale mein chala gaya).');
       await txn.delete('inst_schedule', where: 'planId = ?', whereArgs: [planId]);
       for (var i = 0; i < lines.length; i++) {
         await txn.insert('inst_schedule', {'planId': planId, 'seq': i + 1, 'dueDate': lines[i].$1, 'amount': lines[i].$2});
@@ -735,7 +761,6 @@ class InstPlanRepository {
           where: 'id = ?',
           whereArgs: [planId]);
       await txn.update('inst_items', {'status': itemReturned, 'updatedAt': _now()}, where: 'id = ?', whereArgs: [oldItemId]);
-      await txn.update('inst_items', {'status': itemSold, 'updatedAt': _now()}, where: 'id = ?', whereArgs: [newItemId]);
       await InstSync.enqueueItem(txn, oldItemId);
       await InstSync.enqueueItem(txn, newItemId);
       await InstSync.enqueuePlan(txn, planId);
@@ -904,20 +929,21 @@ class InstPlanRepository {
     ];
     final hasSales = (await db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inst_cash_sales'")).isNotEmpty;
     final saleRows = hasSales
-        ? await db.rawQuery('SELECT soldAt, price, costPrice, returnedAt, refund FROM inst_cash_sales WHERE soldAt >= ? AND soldAt < ?', [from, to])
+        ? await db.rawQuery(
+            'SELECT soldAt, price, costPrice, returnedAt, refund FROM inst_cash_sales WHERE (soldAt >= ? AND soldAt < ?) OR (returnedAt >= ? AND returnedAt < ?)',
+            [from, to, from, to])
         : const <Map<String, Object?>>[];
     final cs = <(int, double, double)>[];
-    final kept = <(int, double)>[];
+    final rets = <(int, double, double)>[];
     for (final r in saleRows) {
-      final at = (r['soldAt'] as num).toInt();
-      final price = ((r['price'] as num?) ?? 0).toDouble();
+      final cost = ((r['costPrice'] as num?) ?? 0).toDouble();
+      // Sale apni tareekh par (wapsi ho ya na ho); wapsi alag apni tareekh par — purana mahina nahi badalta.
+      cs.add(((r['soldAt'] as num).toInt(), ((r['price'] as num?) ?? 0).toDouble(), cost));
       if (r['returnedAt'] is num) {
-        kept.add((at, price - ((r['refund'] as num?) ?? 0).toDouble()));
-      } else {
-        cs.add((at, price, ((r['costPrice'] as num?) ?? 0).toDouble()));
+        rets.add(((r['returnedAt'] as num).toInt(), ((r['refund'] as num?) ?? 0).toDouble(), cost));
       }
     }
-    return profitReport(payments: pays, expenses: ex, from: from, to: to, cashSales: cs, keptOnReturns: kept);
+    return profitReport(payments: pays, expenses: ex, from: from, to: to, cashSales: cs, cashReturns: rets);
   }
 
   /// Dashboard chart (Step 26): pichhle [months] mahine — sale (qist plan ki kul qeemat + naqd sale), wasooli
@@ -933,8 +959,10 @@ class InstPlanRepository {
       double num0(List<Map<String, Object?>> r) => ((r.first['v'] as num?) ?? 0).toDouble();
       final planSale = num0(await db.rawQuery(
           'SELECT COALESCE(SUM(totalPrice), 0) AS v FROM inst_plans WHERE createdAt >= ? AND createdAt < ?', [from, to]));
-      final cash = num0(await db.rawQuery(
-          'SELECT COALESCE(SUM(price - COALESCE(refund, 0)), 0) AS v FROM inst_cash_sales WHERE soldAt >= ? AND soldAt < ?', [from, to]));
+      // Sale apne mahine mein, refund wapsi ke mahine mein (Summary / Profit jaisa).
+      final cash = num0(await db.rawQuery('SELECT COALESCE(SUM(price), 0) AS v FROM inst_cash_sales WHERE soldAt >= ? AND soldAt < ?', [from, to])) -
+          num0(await db.rawQuery(
+              'SELECT COALESCE(SUM(refund), 0) AS v FROM inst_cash_sales WHERE returnedAt >= ? AND returnedAt < ?', [from, to]));
       final got = num0(await db.rawQuery(
           "SELECT COALESCE(SUM(amount + fine), 0) AS v FROM inst_payments WHERE paidAt >= ? AND paidAt < ? AND kind != '$payDiscount'",
           [from, to]));

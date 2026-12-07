@@ -45,6 +45,17 @@ void main() {
     expect(planRealizedProfit(totalPrice: 1300, costPrice: 950, history: h, pays: pays), closeTo(300, 0.01));
   });
 
+  test('doosri tabdeeli: beech wale hisse ki rate theek 30% (27.27% nahi) — audit 7 Dec', () {
+    // 1,000 qeemat / 800 khareed; 300 wasool (20% => 60). Qeemat 1,100: baqi munafa 240 ÷ baqi 800 = 30%.
+    var pays = [pay(10, 300)];
+    var h = freezeProfitHistory(totalPrice: 1000, costPrice: 800, history: const [], pays: pays, now: 20);
+    pays = [...pays, pay(30, 200)];
+    h = freezeProfitHistory(totalPrice: 1100, costPrice: 800, history: h, pays: pays, now: 40);
+    expect(h[1].rate, closeTo(0.30, 1e-9));
+    final r = planPayRates(totalPrice: 1300, costPrice: 950, history: h, pays: pays);
+    expect(r[1]! * 200, closeTo(60, 1e-6)); // 54.55 nahi
+  });
+
   test('der se sync hui purani payment / hati hui payment ke baad bhi kul barabar', () {
     final h = freezeProfitHistory(totalPrice: 1000, costPrice: 800, history: const [], pays: [pay(10, 400)], now: 50);
     // Doosri device ki purani payment (paidAt 20) baad mein aayi: purani rate par, baqi rate khud theek.

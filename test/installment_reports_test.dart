@@ -150,13 +150,37 @@ void main() {
       from: from,
       to: to,
       cashSales: [(nov, 47000.0, 40000.0), (nov, 10000.0, 0.0), (oct, 99999.0, 1.0)],
-      keptOnReturns: [(nov, 2000.0), (oct, 5000.0)],
+      // Nov mein Oct wali sale ki wapsi: refund 5000, khareed 6000 => +1000. Dec ki wapsi Nov mein nahi.
+      cashReturns: [(nov, 5000.0, 6000.0), (DateTime(2026, 12, 3).millisecondsSinceEpoch, 9000.0, 8000.0)],
     );
-    expect(r.cashSales, 59000); // 47000 + 10000 + 2000 (wapsi par kati raqam)
-    expect(r.cashSaleProfit, 9000); // 7000 + 2000
+    expect(r.cashSales, 52000); // 47000 + 10000 − 5000 (refund)
+    expect(r.cashSaleProfit, 8000); // 7000 + 1000
     expect(r.collectedWithoutCost, 10000);
-    expect(r.grossProfit, 9000);
-    expect(r.netProfit, 9000);
+    expect(r.grossProfit, 8000);
+    expect(r.netProfit, 8000);
+  });
+
+  test('cash sale wapsi: purana mahina nahi badalta; wapsi wale mahine mein khareed − refund (Summary jaisa)', () {
+    final nov = DateTime(2026, 11, 10).millisecondsSinceEpoch;
+    final dec = DateTime(2026, 12, 4).millisecondsSinceEpoch;
+    ProfitReport month(DateTime m) {
+      final (from, to) = monthRange(m);
+      return profitReport(
+        payments: const [],
+        expenses: const [],
+        from: from,
+        to: to,
+        cashSales: [(nov, 10000.0, 7000.0)],
+        cashReturns: [(dec, 4000.0, 7000.0)],
+      );
+    }
+
+    final n = month(DateTime(2026, 11, 1)), d = month(DateTime(2026, 12, 1));
+    expect(n.cashSales, 10000);
+    expect(n.cashSaleProfit, 3000); // November wahi rehta hai
+    expect(d.cashSales, -4000); // refund December mein (Summary bhi December)
+    expect(d.cashSaleProfit, 3000); // piece wapas (7000) − refund (4000)
+    expect(n.cashSaleProfit + d.cashSaleProfit, 6000); // kul: rakhi gayi raqam
   });
 
   test('rate change: set / add / percent, rounding, never negative', () {

@@ -299,10 +299,13 @@ List<ProfitSeg> freezeProfitHistory({
   required List<PlanPay> pays,
   required int now,
 }) {
-  final after = history.isEmpty ? pays : pays.where((p) => p.paidAt >= history.last.until).toList();
-  if (after.isEmpty) return history;
-  final rates = planPayRates(totalPrice: totalPrice, costPrice: costPrice, history: history, pays: after);
-  return [...history, ProfitSeg(now, rates.first)];
+  final first = history.isEmpty ? (pays.isEmpty ? -1 : 0) : pays.indexWhere((p) => p.paidAt >= history.last.until);
+  if (first < 0) return history;
+  // FIX (audit 7 Dec): rate SAARI wasooli se — pichhle hisson ka jama munafa ghata kar. Pehle sirf baad wali
+  // payments jati thin => doosri / teesri tabdeeli par rate (qeemat − khareed) ÷ qeemat ban jati (maslan 30% ki
+  // jagah 27.27%); kul munafa phir bhi barabar tha lekin mahinon mein ghalat bant jata.
+  final rates = planPayRates(totalPrice: totalPrice, costPrice: costPrice, history: history, pays: pays);
+  return [...history, ProfitSeg(now, rates[first])];
 }
 
 /// Plan ka ab tak ka munafa (wasooli ka hissa − chhoot). null = khareed maloom nahi.
@@ -381,14 +384,17 @@ class ProfitReport {
   double get netProfit => _r2(grossProfit - expenseTotal);
 }
 
-/// [from] shamil, [to] nahi. [expenses] = (createdAt, category, amount). [cashSales] = (soldAt, price, costPrice).
+/// [from] shamil, [to] nahi. [expenses] = (createdAt, category, amount). [cashSales] = (soldAt, price, costPrice) —
+/// wapas hui sale bhi (apni sale ki tareekh par). [cashReturns] = (returnedAt, refund, costPrice): WAPSI KE DIN
+/// refund kam, piece stock mein wapas (khareed wapas) => us din munafa par asar = khareed − refund.
+/// Is tarah purane mahine ka munafa baad ki wapsi se nahi badalta (Summary bhi refund wapsi ke din ginti hai).
 ProfitReport profitReport({
   required List<ProfitPayRow> payments,
   required List<(int, String, double)> expenses,
   required int from,
   required int to,
   List<(int, double, double)> cashSales = const [],
-  List<(int, double)> keptOnReturns = const [],
+  List<(int, double, double)> cashReturns = const [],
 }) {
   double withCost = 0, without = 0, profit = 0, fines = 0, cashTotal = 0, cashProfit = 0;
   for (final (at, price, cost) in cashSales) {
@@ -400,11 +406,10 @@ ProfitReport profitReport({
       cashProfit += price - cost;
     }
   }
-  // Wapas hui naqd sale (soldAt, qeemat − refund): piece stock mein wapas, kati hui raqam poori munafa.
-  for (final (at, kept) in keptOnReturns) {
+  for (final (at, refund, cost) in cashReturns) {
     if (at < from || at >= to) continue;
-    cashTotal += kept;
-    cashProfit += kept;
+    cashTotal -= refund;
+    if (cost > 0) cashProfit += cost - refund;
   }
   double disc = 0;
   for (final p in payments) {

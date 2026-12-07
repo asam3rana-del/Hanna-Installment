@@ -90,6 +90,18 @@ class InstPurchaseRepository {
       if (s.id == null) {
         id = await txn.insert('inst_suppliers', {...row, 'createdAt': now});
       } else {
+        // Purana baqi badla (bill / adaigi ke baad bhi ghalti theek ho sakti hai) => audit mein purana / naya.
+        final old = await txn.query('inst_suppliers', columns: ['openingBalance'], where: 'id = ?', whereArgs: [s.id], limit: 1);
+        final before = old.isEmpty ? 0.0 : ((old.first['openingBalance'] as num?) ?? 0).toDouble();
+        if ((before - s.openingBalance).abs() > 0.009) {
+          await txn.insert('audit', {
+            'username': Session.username ?? 'unknown',
+            'action': 'inst_supplier_opening_changed',
+            'reference': name,
+            'details': 'Opening balance ${before.round()} -> ${s.openingBalance.round()}',
+            'createdAt': now,
+          });
+        }
         await txn.update('inst_suppliers', row, where: 'id = ?', whereArgs: [s.id]);
         id = s.id!;
         // Pieces par supplier ka naam bhi (stock list / search mein wahi dikhe).
@@ -115,11 +127,12 @@ class InstPurchaseRepository {
     await LicenseService.instance.requireWritable();
     _requireManager();
     final db = await AppDatabase.instance.database;
-    final n = (Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM inst_purchases WHERE supplierId = ?', [id])) ?? 0) +
-        (Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM inst_supplier_payments WHERE supplierId = ?', [id])) ?? 0) +
-        (Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM inst_purchase_returns WHERE supplierId = ?', [id])) ?? 0);
-    if (n > 0) throw ArgumentError('Is supplier ke bill / adaigi darj hain — delete nahi ho sakta.');
     await db.transaction((txn) async {
+      // Ginti aur delete ek hi transaction mein (beech mein naya bill na aa sake).
+      final n = (Sqflite.firstIntValue(await txn.rawQuery('SELECT COUNT(*) FROM inst_purchases WHERE supplierId = ?', [id])) ?? 0) +
+          (Sqflite.firstIntValue(await txn.rawQuery('SELECT COUNT(*) FROM inst_supplier_payments WHERE supplierId = ?', [id])) ?? 0) +
+          (Sqflite.firstIntValue(await txn.rawQuery('SELECT COUNT(*) FROM inst_purchase_returns WHERE supplierId = ?', [id])) ?? 0);
+      if (n > 0) throw ArgumentError('Is supplier ke bill / adaigi darj hain — delete nahi ho sakta.');
       await InstSync.enqueueDeleteRow(txn, instSupplierType, 'inst_suppliers', 'id', id);
       await txn.delete('inst_suppliers', where: 'id = ?', whereArgs: [id]);
     });
@@ -200,6 +213,12 @@ class InstPurchaseRepository {
 
   Future<void> _insertItems(DatabaseExecutor txn, List<InstItem> items,
       {required int purchaseId, required String supplierName, required int day, required int now}) async {
+    // Dobara jaanch transaction ke andar (pehli jaanch ke baad kisi aur save ne wahi IMEI na daal diya ho).
+    final existing = [for (final r in await txn.query('inst_items')) InstItem.fromMap(r)];
+    for (var i = 0; i < items.length; i++) {
+      final dup = findDuplicateId(items[i], existing);
+      if (dup != null) throw ArgumentError('Piece ${i + 1}: $dup pehle se kisi aur piece par darj hai.');
+    }
     for (final it in items) {
       final clean = it.copyWith(
         brand: it.brand.trim(),
