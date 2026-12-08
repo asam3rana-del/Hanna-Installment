@@ -105,6 +105,7 @@
 | Tablet home tiles | ✅ 640px+ par chhota tile (icon bayen), 2–3 column |
 | Version + Masla bhejein | ✅ `version: 1.1.0`; About → "Masla bhejein (WhatsApp)": build, platform, branch, aakhri sync, pending, aakhri crash — customer data nahi (`support_report.dart`, test) |
 | POS ka purana code | ⚪ Dobara gina: zyada tar files ek doosre ya tests se judi hain; mitane ka fayda kam, khatra zyada — chhor diya |
+| Dashboard munafa −136 crore (8 Dec) | ✅ Wajah: plan / sale ki khareed ghalat (extra zero ya IMEI khareed mein) => rate (qeemat − khareed) ÷ qeemat hazaron guna manfi; ya baqi ~0 par bhaag. Ab `planPayRates` rate ki had [−1, 1] aur baqi < Rs 1 par 0 (test `profit_history_test.dart`). Asal ghalti pakarne ke liye Reports → Qeemat Jaanch: khareed > qeemat wale plan / sale, Admin khareed theek kare (plan + piece, munafa history saaf, audit, mahina lock check) — `inst_price_check.dart` |
 | Password bhoolna: PC par "Forgot password" hamesha "Phone verification failed" (sirf Android/iOS tha) | Ab PC par Windows Hello (Windows PIN); lock set na ho to saaf paigham; maalik ka **Recovery Code** (pehla admin banate waqt + Users screen se naya; sirf hash, is device par, sync nahi) (`lib/services/biometric.dart` `verifyDeviceOwner`, `lib/services/recovery_code.dart`, `login_screen.dart` `_forgotPassword`; test `test/recovery_code_test.dart`) |
 
 ## E. Sirf maalik ke kaam (code nahi)

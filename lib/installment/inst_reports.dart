@@ -284,10 +284,14 @@ List<double?> planPayRates({
         if (r != null) s += p.amount * r;
       }
       final left = totalPrice - a;
-      current = left > 0.005 ? ((totalPrice - costPrice) - s) / left : 0;
+      current = left >= 1 ? ((totalPrice - costPrice) - s) / left : 0;
     }
   }
-  return [for (final p in pays) (lastUntil != null && p.paidAt < lastUntil) ? segRate(p.paidAt) : current];
+  // FIX (8 Dec, dashboard par −136 crore munafa): rate ki had [−1, 1]. Ek wasooli apni raqam se zyada munafa
+  // ya nuqsan nahi de sakti. Ghalat khareed (maslan khareed mein IMEI / extra zero) ya baqi ~0 par bhaag
+  // dene se rate hazaron guna ban jati thi aur poora graph bigar jata tha. Asal ghalti "Qeemat Jaanch" mein dikhti hai.
+  double? clamp(double? r) => r == null ? null : (r > 1 ? 1.0 : (r < -1 ? -1.0 : r));
+  return [for (final p in pays) clamp((lastUntil != null && p.paidAt < lastUntil) ? segRate(p.paidAt) : current)];
 }
 
 /// Plan badalne (saman / qisten) se FORAN pehle: ab tak ki wasooli ki rate jamao (purane plan ki qeemat / khareed se).

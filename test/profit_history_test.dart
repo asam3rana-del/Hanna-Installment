@@ -45,6 +45,15 @@ void main() {
     expect(planRealizedProfit(totalPrice: 1300, costPrice: 950, history: h, pays: pays), closeTo(300, 0.01));
   });
 
+  test('ghalat khareed (extra zero / IMEI): rate −1 se neeche nahi, graph crore mein nahi jata', () {
+    final r = planPayRates(totalPrice: 25000, costPrice: 1000000000, history: const [], pays: [pay(10, 5000)]);
+    expect(r.single, -1.0);
+    final h = [ProfitSeg(20, 0.2)];
+    // baqi sirf Rs 0.5: pehle rate (profit ÷ 0.5) hazaron guna ban jati
+    final r2 = planPayRates(totalPrice: 1000, costPrice: 800, history: h, pays: [pay(10, 999.5), pay(30, 0.5)]);
+    expect(r2.last, 0);
+  });
+
   test('doosri tabdeeli: beech wale hisse ki rate theek 30% (27.27% nahi) — audit 7 Dec', () {
     // 1,000 qeemat / 800 khareed; 300 wasool (20% => 60). Qeemat 1,100: baqi munafa 240 ÷ baqi 800 = 30%.
     var pays = [pay(10, 300)];
