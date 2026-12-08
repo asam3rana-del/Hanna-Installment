@@ -16,6 +16,9 @@ class AppPalette {
   final Color flatPurpleBg, flatPurpleFg, flatCoralBg, flatCoralFg, flatBlueBg, flatBlueFg;
   final Color flatPinkBg, flatPinkFg, flatTealBg, flatTealFg, flatAmberBg, flatAmberFg;
 
+  /// Executive design: sunehra accent (icon badges, header ki patli line, ahem numbers) — app icon jaisa.
+  final Color gold, goldLight;
+
   const AppPalette({
     required this.bg, required this.cardWhite, required this.navy, required this.teal, required this.red,
     required this.textDark, required this.textMuted, required this.border, required this.amber,
@@ -26,6 +29,7 @@ class AppPalette {
     required this.flatPurpleBg, required this.flatPurpleFg, required this.flatCoralBg, required this.flatCoralFg,
     required this.flatBlueBg, required this.flatBlueFg, required this.flatPinkBg, required this.flatPinkFg,
     required this.flatTealBg, required this.flatTealFg, required this.flatAmberBg, required this.flatAmberFg,
+    this.gold = const Color(0xFFC9A24B), this.goldLight = const Color(0xFFF1DFA8),
   });
 }
 
@@ -36,11 +40,11 @@ class ThemeManager {
 
   // Khatabook-style ledger palette (Kotlin LIGHT).
   static const light = AppPalette(
-    bg: Color(0xFFF4F5F9), cardWhite: Color(0xFFFFFFFF), navy: Color(0xFF0D1B4C), teal: Color(0xFF0F9B8E),
-    red: Color(0xFFE5484D), textDark: Color(0xFF14162B), textMuted: Color(0xFF7C8798), border: Color(0xFFE7E9F2),
-    amber: Color(0xFFFF8A00), fieldFill: Color(0xFFF4F5F9), headerSubtitleColor: Color(0xFFAEB8E0),
+    bg: Color(0xFFF5F3F8), cardWhite: Color(0xFFFFFFFF), navy: Color(0xFF24103F), teal: Color(0xFF0F9B8E),
+    red: Color(0xFFE5484D), textDark: Color(0xFF1A1426), textMuted: Color(0xFF7D7790), border: Color(0xFFE8E3EF),
+    amber: Color(0xFFFF8A00), fieldFill: Color(0xFFF4F1F8), headerSubtitleColor: Color(0xFFE3CF9E),
     headerBadgeOverlay: Color(0x33FFFFFF), savedHighlightBg: Color(0xFFE9FBF9),
-    navyInk: Color(0xFF0D1B4C), navyLight: Color(0xFF1B2F6B), tealDark: Color(0xFF0C8F8A), redDark: Color(0xFFC93B40),
+    navyInk: Color(0xFF2E1450), navyLight: Color(0xFF3E1C66), tealDark: Color(0xFF0C8F8A), redDark: Color(0xFFC93B40),
     blue: Color(0xFF3B82F6), orange: Color(0xFFF5A524), purple: Color(0xFF8B5CF6),
     flatPurpleBg: Color(0xFFE7E9FB), flatPurpleFg: Color(0xFF2D3796),
     flatCoralBg: Color(0xFFFDEAE3), flatCoralFg: Color(0xFFC1440E),
@@ -51,11 +55,11 @@ class ThemeManager {
   );
 
   static const dark = AppPalette(
-    bg: Color(0xFF0B0F1E), cardWhite: Color(0xFF161B2E), navy: Color(0xFF0D1B4C), teal: Color(0xFF14B8A6),
-    red: Color(0xFFF0666B), textDark: Color(0xFFEAEFF7), textMuted: Color(0xFF8B95A8), border: Color(0xFF262C42),
-    amber: Color(0xFFFF9E33), fieldFill: Color(0xFF161D2C), headerSubtitleColor: Color(0xFFAEB8E0),
+    bg: Color(0xFF0F0A18), cardWhite: Color(0xFF1B1428), navy: Color(0xFF1E0D36), teal: Color(0xFF14B8A6),
+    red: Color(0xFFF0666B), textDark: Color(0xFFF0ECF7), textMuted: Color(0xFF9A93AE), border: Color(0xFF2E2540),
+    amber: Color(0xFFFF9E33), fieldFill: Color(0xFF1D1629), headerSubtitleColor: Color(0xFFE3CF9E),
     headerBadgeOverlay: Color(0x33FFFFFF), savedHighlightBg: Color(0xFF12332F),
-    navyInk: Color(0xFFB8C4F2), navyLight: Color(0xFF1B2F6B), tealDark: Color(0xFF0F9F94), redDark: Color(0xFFD9575C),
+    navyInk: Color(0xFFD8C7F0), navyLight: Color(0xFF3A1A60), tealDark: Color(0xFF0F9F94), redDark: Color(0xFFD9575C),
     blue: Color(0xFF60A5FA), orange: Color(0xFFFFB44D), purple: Color(0xFFA78BFA),
     flatPurpleBg: Color(0xFF2C2F7A), flatPurpleFg: Color(0xFFC7CBF6),
     flatCoralBg: Color(0xFF6E2E10), flatCoralFg: Color(0xFFF6C4A9),
@@ -63,6 +67,7 @@ class ThemeManager {
     flatPinkBg: Color(0xFF72243E), flatPinkFg: Color(0xFFF4C0D1),
     flatTealBg: Color(0xFF0A4A34), flatTealFg: Color(0xFF8FE7C0),
     flatAmberBg: Color(0xFF5C3A05), flatAmberFg: Color(0xFFFFC26A),
+    gold: Color(0xFFD9B565), goldLight: Color(0xFFF1DFA8),
   );
 
   /// MaterialApp is par listen karta hai — toggle par poori app dobara banti hai.

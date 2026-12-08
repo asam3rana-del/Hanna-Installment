@@ -124,7 +124,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _section(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 10, 4, 10),
         child: Row(children: [
-          Container(width: 4, height: 18, decoration: BoxDecoration(color: const Color(0xFFC9A227), borderRadius: BorderRadius.circular(2))),
+          Container(width: 4, height: 18, decoration: BoxDecoration(color: ThemeManager.palette.gold, borderRadius: BorderRadius.circular(2))),
           const SizedBox(width: 10),
           Text(text.toUpperCase(),
               style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1.6, fontSize: 13, color: ThemeManager.palette.textMuted)),
@@ -145,8 +145,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Container(
                 width: 46,
                 height: 46,
-                decoration: BoxDecoration(color: color.withOpacity(0.13), borderRadius: BorderRadius.circular(12)),
-                child: Icon(icon, color: color),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                      begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [ThemeManager.palette.navyLight, ThemeManager.palette.navy]),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: ThemeManager.palette.gold.withOpacity(0.55)),
+                ),
+                child: Icon(icon, color: color == ThemeManager.palette.red || color == ThemeManager.palette.orange ? color : ThemeManager.palette.gold),
               ),
               const SizedBox(width: 14),
               Expanded(

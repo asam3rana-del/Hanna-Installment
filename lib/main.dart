@@ -188,6 +188,42 @@ ThemeData _buildTheme(AppPalette p, bool dark) {
     scaffoldBackgroundColor: p.bg,
     canvasColor: p.cardWhite,
     dividerColor: p.border,
+    // Executive design: har Card, AppBar, ListTile aur button ek hi andaz mein (jamuni + sunehra).
+    cardTheme: CardThemeData(
+      color: p.cardWhite,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shadowColor: p.navy.withOpacity(0.08),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border, width: 0.8)),
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: p.navy,
+      foregroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: Border(bottom: BorderSide(color: p.gold.withOpacity(0.85), width: 1.6)),
+      titleTextStyle: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 0.2),
+    ),
+    listTileTheme: ListTileThemeData(iconColor: p.navyInk),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: p.navy,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: p.navy,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: p.navy,
+      foregroundColor: p.goldLight,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.gold.withOpacity(0.6))),
+    ),
     fontFamily: 'Roboto',
   );
   return base.copyWith(textTheme: base.textTheme.apply(bodyColor: p.textDark, displayColor: p.textDark));

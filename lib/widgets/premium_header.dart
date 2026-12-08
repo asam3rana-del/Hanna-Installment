@@ -39,8 +39,9 @@ class PremiumHeader extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [ThemeManager.palette.navy, ThemeManager.palette.navyLight],
+          colors: [ThemeManager.palette.navyLight, ThemeManager.palette.navy],
         ),
+        border: Border.all(color: ThemeManager.palette.gold.withOpacity(0.55), width: 1),
         boxShadow: [
           BoxShadow(color: ThemeManager.palette.navyInk.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4)),
         ],

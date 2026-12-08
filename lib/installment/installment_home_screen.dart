@@ -565,16 +565,21 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
     ];
     _registerDesktopNav(tiles.where((t) => t.icon != Icons.apps).toList(), more);
     final moneyCard = Container(
-      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-      decoration: instCard(p),
+      padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [p.navyLight, p.navy]),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.gold.withOpacity(0.6), width: 1),
+        boxShadow: [BoxShadow(color: p.navy.withOpacity(0.25), blurRadius: 16, offset: const Offset(0, 6))],
+      ),
       child: Row(children: [
         Expanded(
           child: InkWell(
             onTap: () => _push(const InstReceivableScreen()),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(Loc.t('Receivable (to get)', 'لینا ہے'), style: TextStyle(color: p.textMuted, fontSize: 12)),
+              Text(Loc.t('Receivable (to get)', 'لینا ہے'), style: TextStyle(color: p.goldLight, fontSize: 12, letterSpacing: 0.3)),
               Text(_showMoney ? instRs(_col.receivable) : 'Rs ••••••',
-                  style: TextStyle(color: p.teal, fontWeight: FontWeight.bold, fontSize: 18)),
+                  style: const TextStyle(color: Color(0xFF6FE3CF), fontWeight: FontWeight.bold, fontSize: 19)),
             ]),
           ),
         ),
@@ -582,15 +587,15 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
           child: InkWell(
             onTap: () => _push(const InstSuppliersScreen()),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(Loc.t('Payable (to give)', 'دینا ہے'), style: TextStyle(color: p.textMuted, fontSize: 12)),
+              Text(Loc.t('Payable (to give)', 'دینا ہے'), style: TextStyle(color: p.goldLight, fontSize: 12, letterSpacing: 0.3)),
               Text(_showMoney ? instRs(_payable) : 'Rs ••••••',
-                  style: TextStyle(color: p.red, fontWeight: FontWeight.bold, fontSize: 18)),
+                  style: const TextStyle(color: Color(0xFFFF9AA0), fontWeight: FontWeight.bold, fontSize: 19)),
             ]),
           ),
         ),
         IconButton(
           tooltip: _showMoney ? Loc.t('Hide', 'چھپائیں') : Loc.t('Show', 'دکھائیں'),
-          icon: Icon(_showMoney ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: p.textMuted),
+          icon: Icon(_showMoney ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: p.goldLight),
           onPressed: () => setState(() => _showMoney = !_showMoney),
         ),
       ]),
@@ -746,11 +751,7 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: instCard(p, 16),
             child: Row(children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: t.color.withOpacity(0.13), borderRadius: BorderRadius.circular(12)),
-                child: Icon(t.icon, color: t.color, size: 26),
-              ),
+              instIconBadge(p, t.icon),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -772,11 +773,7 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
           padding: const EdgeInsets.all(14),
           decoration: instCard(p, 18),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: t.color.withOpacity(0.13), borderRadius: BorderRadius.circular(12)),
-              child: Icon(t.icon, color: t.color, size: 26),
-            ),
+            instIconBadge(p, t.icon),
             const Spacer(),
             Text(t.title, style: TextStyle(color: p.textDark, fontWeight: FontWeight.bold, fontSize: 15.5)),
             const SizedBox(height: 2),

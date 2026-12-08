@@ -35,7 +35,25 @@ String instErr(Object e) {
 BoxDecoration instCard(AppPalette p, [double r = 16]) => BoxDecoration(
       color: p.cardWhite,
       borderRadius: BorderRadius.circular(r),
-      boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 8, offset: const Offset(0, 3))],
+      border: Border.all(color: p.border, width: 0.8),
+      boxShadow: [BoxShadow(color: p.navy.withOpacity(0.07), blurRadius: 14, offset: const Offset(0, 4))],
+    );
+
+/// Executive header ki surat: gehra jamuni gradient + neeche patli sunehri line (app icon jaisa).
+BoxDecoration instHeaderDeco(AppPalette p) => BoxDecoration(
+      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [p.navyLight, p.navy]),
+      border: Border(bottom: BorderSide(color: p.gold.withOpacity(0.85), width: 1.6)),
+    );
+
+/// Icon ka sunehra badge (dashboard tiles, menu rows): jamuni gol-kona dabba, sunehra icon.
+Widget instIconBadge(AppPalette p, IconData icon, {double size = 24}) => Container(
+      padding: EdgeInsets.all(size * 0.42),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [p.navyLight, p.navy]),
+        borderRadius: BorderRadius.circular(size * 0.55),
+        border: Border.all(color: p.gold.withOpacity(0.55), width: 1),
+      ),
+      child: Icon(icon, color: p.gold, size: size),
     );
 
 InputDecoration instDeco(AppPalette p, String label, {String? hint, Widget? suffix}) => InputDecoration(
@@ -54,7 +72,7 @@ InputDecoration instDeco(AppPalette p, String label, {String? hint, Widget? suff
 Widget instHeader(BuildContext context, AppPalette p, String title, String subtitle,
     {List<Widget> actions = const [], bool back = true, Widget? leading}) {
   return Container(
-    color: p.navy,
+    decoration: instHeaderDeco(p),
     padding: EdgeInsets.fromLTRB(back || leading != null ? 8 : 18, MediaQuery.of(context).padding.top + 10, 8, 14),
     child: Row(children: [
       if (back)
@@ -64,8 +82,12 @@ Widget instHeader(BuildContext context, AppPalette p, String title, String subti
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 18.5, fontWeight: FontWeight.bold)),
-          if (subtitle.isNotEmpty) Text(subtitle, style: TextStyle(color: p.headerSubtitleColor, fontSize: 11)),
+              style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 0.2)),
+          if (subtitle.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(subtitle, style: TextStyle(color: p.headerSubtitleColor, fontSize: 11.5, letterSpacing: 0.3)),
+            ),
         ]),
       ),
       ...actions,
