@@ -101,7 +101,7 @@
 | Finding 3: exchange mein naya piece do plans mein | ✅ Shart wala update `UPDATE inst_items ... WHERE status = in_stock` — 1 row na badli to rok |
 | Deep assessment (7 Dec): catch-up kai syncs mein mukammal ho to aakhri heartbeat / stamps "dekhe hue" save ho jate — pehle hisson ke baad un ki tabdeeli 3 ghante tak miss | ✅ `_catchUp` ab `resumed` batata hai; aisi soorat mein heartbeat / stamps save nahi, agli sync khud poori (since se) pull |
 | Commercial plan (8 Dec) — Mahina band | ✅ `inst_period_lock.dart` (`InstPeriodLock.check`) wasooli / delete, plan delete, naqd sale / cancel, khareed / edit / delete, purchase return cancel, supplier adaigi / delete par; setting `inst_lock_until` sab phones par sync; kholna sirf admin + wajah + audit. Screen: Reports → Mahina Band. Test `period_lock_test.dart`. Kharchay (POS ki shared expense screen) abhi is lock mein nahi |
-| Dukaan ki halat (ek page) | ✅ `inst_position.dart`: stock (khareed par) + lena + cash + bank − suppliers. Reports → Dukaan ki Halat. Test `position_test.dart` |
+| Dukaan ki halat (ek page) | ⚪ Pehle se maujood: Reports hub ke upar `BusinessPosition` (`inst_ledger_reports.dart`). Dohra screen jo 8 Dec ko bana tha hata diya (build error `ambiguous_import`) |
 | Tablet home tiles | ✅ 640px+ par chhota tile (icon bayen), 2–3 column |
 | Version + Masla bhejein | ✅ `version: 1.1.0`; About → "Masla bhejein (WhatsApp)": build, platform, branch, aakhri sync, pending, aakhri crash — customer data nahi (`support_report.dart`, test) |
 | POS ka purana code | ⚪ Dobara gina: zyada tar files ek doosre ya tests se judi hain; mitane ka fayda kam, khatra zyada — chhor diya |
