@@ -23,7 +23,7 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._();
 
   static const _dbName = 'hanna_installment.db';
-  static const _dbVersion = 52;
+  static const _dbVersion = 53;
 
   Database? _db;
 
@@ -355,7 +355,7 @@ class AppDatabase {
       )
     ''');
 
-    for (final sql in [..._zakatTablesSql, ..._shellTablesSql, ..._stockMovementsSql, ..._rentTablesSql, ..._workerTablesSql, ..._shopRentTablesSql, ..._utilityBillTablesSql, ..._dueFollowupTablesSql, ...installmentTablesSql, ...installmentPlanTablesSql, ...installmentPriceTablesSql, ...installmentPurchaseTablesSql, ...installmentCashSaleTablesSql, ...installmentPurchaseReturnTablesSql, ...installmentSecurityTablesSql, ...installmentCustomerReceiptTablesSql, ...installmentIndexesSql]) {
+    for (final sql in [..._zakatTablesSql, ..._shellTablesSql, ..._stockMovementsSql, ..._rentTablesSql, ..._workerTablesSql, ..._shopRentTablesSql, ..._utilityBillTablesSql, ..._dueFollowupTablesSql, ...installmentTablesSql, ...installmentPlanTablesSql, ...installmentPriceTablesSql, ...installmentPurchaseTablesSql, ...installmentCashSaleTablesSql, ...installmentPurchaseReturnTablesSql, ...installmentSecurityTablesSql, ...installmentCustomerReceiptTablesSql, ...installmentIndexesSql, ...installmentDateIndexesSql]) {
       batch.execute(sql);
     }
     final seedAt = DateTime.now().millisecondsSinceEpoch;
@@ -684,6 +684,12 @@ class AppDatabase {
       // v52: munafa history — saman badalne / qisten dobara banane se pehle ki wasooli ka munafa jam (purani
       // reports na badlein). JSON [[tak (ms), rate ya null], ...]; khaali = purana tareeqa.
       await _addColumnIfMissing(db, 'inst_plans', 'profitHistory', "TEXT NOT NULL DEFAULT ''");
+    }
+    if (oldVersion < 53) {
+      // v53: sirf indexes — reports / dashboard tareekh ki range par poori table na parhein.
+      for (final sql in installmentDateIndexesSql) {
+        await db.execute(sql);
+      }
     }
     // products.searchTag was added to _onCreate WITHOUT a migration step, so a database created by the
     // earliest builds (schema v1) never got the column. Found by the real-file migration test
@@ -1230,6 +1236,13 @@ class AppDatabase {
     'CREATE INDEX IF NOT EXISTS index_inst_items_purchase ON inst_items (purchaseId)',
     'CREATE INDEX IF NOT EXISTS index_inst_plans_item ON inst_plans (itemId)',
     'CREATE INDEX IF NOT EXISTS index_inst_cash_sales_item ON inst_cash_sales (itemId)',
+  ];
+
+  /// v53: tareekh wali queries (Profit, Summary, dashboard graph) ke liye.
+  static const installmentDateIndexesSql = <String>[
+    'CREATE INDEX IF NOT EXISTS index_inst_payments_paid ON inst_payments (paidAt)',
+    'CREATE INDEX IF NOT EXISTS index_inst_plans_created ON inst_plans (createdAt)',
+    'CREATE INDEX IF NOT EXISTS index_inst_cash_sales_sold ON inst_cash_sales (soldAt)',
   ];
 
   /// v49: customer ka purana baqi (opening balance, `customer_profiles.openingBalance`) ki wasooli.

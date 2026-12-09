@@ -106,6 +106,9 @@
 | Version + Masla bhejein | ✅ `version: 1.1.0`; About → "Masla bhejein (WhatsApp)": build, platform, branch, aakhri sync, pending, aakhri crash — customer data nahi (`support_report.dart`, test) |
 | POS ka purana code | ⚪ Dobara gina: zyada tar files ek doosre ya tests se judi hain; mitane ka fayda kam, khatra zyada — chhor diya |
 | Dashboard munafa −136 crore (8 Dec) | ✅ Wajah: plan / sale ki khareed ghalat (extra zero ya IMEI khareed mein) => rate (qeemat − khareed) ÷ qeemat hazaron guna manfi; ya baqi ~0 par bhaag. Ab `planPayRates` rate ki had [−1, 1] aur baqi < Rs 1 par 0 (test `profit_history_test.dart`). Asal ghalti pakarne ke liye Reports → Qeemat Jaanch: khareed > qeemat wale plan / sale, Admin khareed theek kare (plan + piece, munafa history saaf, audit, mahina lock check) — `inst_price_check.dart` |
+| Purana data ek din mein daala (29–30 Nov) => November ki sale / wasooli / munafa phooli hui | ✅ Reports → Purana Data Theek: jis din 5+ plan bane wo din chuno, har plan ki asal sale tareekh (andaza pehli qist − 1 mahina, badal sakte hain), plan + advance (+ chahein to usi din ki qisten) us tareekh par, un ki cash book entries hat jati hain; baqi nahi badalta. Admin, mahina lock check, audit, sync (`inst_old_data_fix.dart`, test `old_data_fix_test.dart`) |
+| 9 Dec batch ("10 by 10") | ✅ DB v53: 3 tareekh index (`installmentDateIndexesSql`, migration tests) · home ke numbers 60 sec cache (`collectionStats`) · kharchay bhi mahina lock mein (`ExpenseRepository` insert / delete, `InstPeriodLock.checkIn` transaction ke andar) · home par galla band karne ki yaad (kal ka khula / aaj 7 baje ke baad) · Reports → Mahana Closing (PDF / Excel, pichhle mahine se farq, dukaan ki halat; `inst_monthly_closing.dart`, test) · PC tile naam 2 line |
+| Baqi (agla batch) | ⚪ App se staff ka phone jorna (rules + SDK + REST + 2 screens + rules tests) · `inst_plans_screen.dart` todna. Dono bina compile ke ek saath karna khatarnak — alag batch |
 | Password bhoolna: PC par "Forgot password" hamesha "Phone verification failed" (sirf Android/iOS tha) | Ab PC par Windows Hello (Windows PIN); lock set na ho to saaf paigham; maalik ka **Recovery Code** (pehla admin banate waqt + Users screen se naya; sirf hash, is device par, sync nahi) (`lib/services/biometric.dart` `verifyDeviceOwner`, `lib/services/recovery_code.dart`, `login_screen.dart` `_forgotPassword`; test `test/recovery_code_test.dart`) |
 
 ## E. Sirf maalik ke kaam (code nahi)
@@ -115,3 +118,17 @@
 - Asli opening cash / bank, customer / supplier opening balances, stock ki ginti ek dafa.
 - 1–2 hafte purane register ke saath parallel hisaab, phir P&L / kaarobar ki surat milana.
 - Privacy policy mein contact likh kar public URL.
+
+## Staff phone approval in-app (Dec 2026)
+- New device: Settings > Cloud Sync Setup > Save > "Ask owner for access" → `join_requests/{uid}`.
+- Owner device (`branch_members/{uid}.owner == true`, set once in Console): Home > "Staff Phones" → approve
+  (cashier / manager / admin), reject, or remove a staff device. Owner docs cannot be created/removed from the app;
+  existing members are never updated (remove + re-approve).
+- Rules: `firebase/firestore.rules` + `firestore.device-roles.rules` (`branch_members` create/delete for owner,
+  `join_requests`), embedded in `tools/deploy_rules_live.sh`. Tests: `firebase/rules-tests/branches_transfer.test.js`.
+- Code: `lib/sync/device_approval_screen.dart`, `DeviceApproval` in `sync_types.dart` (SDK + REST).
+
+## inst_plans_screen.dart split (Dec 2026)
+- 2304 lines → 4 files via Dart `part` (code unchanged, verified line-for-line):
+  `inst_plans_screen.dart` (list + PlanTile, all imports), `inst_new_plan_screen.dart`,
+  `inst_plan_detail_screen.dart`, `inst_plan_dialogs.dart`. Other files still import only inst_plans_screen.dart.

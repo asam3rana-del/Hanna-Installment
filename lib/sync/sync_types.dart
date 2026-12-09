@@ -164,6 +164,44 @@ abstract class BranchSharing {
   Future<List<Map<String, Object?>>> branchPrefix(String collection, String branch, String field, String prefix, {int limit = 20});
 }
 
+/// App ke andar naya phone / PC jorna (Firebase Console ki zaroorat nahi). Naya device `join_requests/{apna uid}`
+/// likhta hai; maalik (owner: true) list dekh kar `branch_members/{uid}` banata hai (role ke saath) ya radd karta hai.
+/// Rules: firebase/firestore.rules (`join_requests`, `branch_members`).
+abstract class DeviceApproval {
+  /// Is device ka uid (Device ID); sign-in na ho saka to null.
+  Future<String?> myDeviceUid();
+
+  /// Is device ka `branch_members` document (na ho => null). Sirf apna.
+  Future<Map<String, Object?>?> myMembership();
+
+  /// Darkhwast bhejna / dobara bhejna (`join_requests/{apna uid}`).
+  Future<void> requestJoin({required String branch, required String name, required String device});
+
+  /// Apni darkhwast (na ho => null).
+  Future<Map<String, Object?>?> myJoinRequest();
+
+  /// Apni darkhwast wapas lena.
+  Future<void> cancelJoinRequest();
+
+  /// Maalik: sab darkhwasten (`id` = uid).
+  Future<List<Map<String, Object?>>> joinRequests();
+
+  /// Maalik: sab jure hue devices (`id` = uid).
+  Future<List<Map<String, Object?>>> members();
+
+  /// Maalik: manzoor — `branch_members/{uid}` banana, phir darkhwast mitana.
+  Future<void> approveJoin({required String uid, required String branch, required String role, required String name});
+
+  /// Maalik: darkhwast radd (mitana).
+  Future<void> rejectJoin(String uid);
+
+  /// Maalik: staff ka device hatana (maalik ka nahi — rules rok dete hain).
+  Future<void> removeMember(String uid);
+}
+
+const joinRequestCollection = 'join_requests';
+const branchMemberCollection = 'branch_members';
+
 const branchSummaryCollection = 'branch_summary';
 const stockTransferCollection = 'stock_transfers';
 

@@ -107,3 +107,44 @@ test('owner nahi: doosri branch ka record band (owner: "true" string bhi nahi ch
   // uid-fake (owner: "true" string) b2 ka member hai — b1 ka record use nahi milta
   await assertFails(getDocs(query(collection(as('uid-fake'), 'customers'), where('branchId', '==', 'b1'))));
 });
+
+// ---- App ke andar naya phone jorna (join_requests + owner approval) ----
+test('join_requests: naya phone sirf apni darkhwast likhe; doosre ki nahi', async () => {
+  const n = as('uid-new');
+  await assertSucceeds(setDoc(doc(n, 'join_requests/uid-new'), { branchId: 'b1', name: 'Ali phone', device: 'Android', at: 1 }));
+  await assertSucceeds(getDoc(doc(n, 'join_requests/uid-new')));
+  await assertFails(setDoc(doc(n, 'join_requests/uid-b2'), { branchId: 'b1', name: 'x', at: 1 }));
+  await assertFails(setDoc(doc(n, 'join_requests/uid-new'), { branchId: 'b1', name: 'x', at: 1, owner: true }));
+  await assertFails(setDoc(doc(anon(), 'join_requests/uid-new'), { branchId: 'b1', name: 'x', at: 1 }));
+  // staff doosron ki darkhwasten nahi dekh sakta
+  await assertFails(getDocs(collection(as('uid-b1'), 'join_requests')));
+});
+
+test('owner: darkhwast dekhe, manzoor kare (staff), owner na bana sake, apna na badle', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'join_requests/uid-new'), { branchId: 'b2', name: 'Ali', at: 1 });
+  });
+  const o = as('uid-owner');
+  await assertSucceeds(getDocs(collection(o, 'join_requests')));
+  await assertFails(setDoc(doc(o, 'branch_members/uid-new'), { branchId: 'b2', owner: true }));
+  await assertFails(setDoc(doc(o, 'branch_members/uid-new'), { branchId: 'b2', role: 'boss' }));
+  await assertFails(setDoc(doc(o, 'branch_members/uid-new'), { branchId: 'b2', approvedBy: 'someone-else' }));
+  await assertFails(setDoc(doc(o, 'branch_members/uid-owner'), { branchId: 'b2' }));
+  await assertSucceeds(setDoc(doc(o, 'branch_members/uid-new'), { branchId: 'b2', role: 'cashier', name: 'Ali', approvedBy: 'uid-owner', approvedAt: 5 }));
+  // pehle se maujood member badal nahi sakta (update band)
+  await assertFails(setDoc(doc(o, 'branch_members/uid-new'), { branchId: 'b1', role: 'admin' }));
+  await assertSucceeds(deleteDoc(doc(o, 'join_requests/uid-new')));
+  await assertSucceeds(getDocs(collection(o, 'branch_members')));
+});
+
+test('owner: staff ka phone hata sake, maalik ka nahi; staff kuch na kar sake', async () => {
+  const o = as('uid-owner');
+  await assertFails(deleteDoc(doc(o, 'branch_members/uid-owner')));
+  await assertSucceeds(deleteDoc(doc(o, 'branch_members/uid-b3')));
+  const s = as('uid-b1');
+  await assertFails(setDoc(doc(s, 'branch_members/uid-x'), { branchId: 'b1' }));
+  await assertFails(deleteDoc(doc(s, 'branch_members/uid-b2')));
+  await assertFails(getDocs(collection(s, 'branch_members')));
+  // owner: "true" (string) wala maalik nahi
+  await assertFails(setDoc(doc(as('uid-fake'), 'branch_members/uid-y'), { branchId: 'b2' }));
+});

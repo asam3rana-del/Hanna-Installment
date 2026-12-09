@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
 import '../db/app_database.dart';
 import '../db/user_repository.dart';
@@ -33,6 +34,16 @@ class InstPeriodLock {
     if (instIsLocked(at, l)) {
       throw ArgumentError('Hisaab ${label(l)} tak band (lock) hai. Is tareekh ki entry na ban sakti hai, na badal sakti hai. '
           'Zaroori ho to Admin: Reports → Mahina Band se kholein.');
+    }
+  }
+
+  /// Transaction ke andar wala check (db ke bajaye usi [ex] se parhta hai — sqflite mein transaction ke andar
+  /// bahar ka db istemal karna atak jata hai).
+  static Future<void> checkIn(DatabaseExecutor ex, int at) async {
+    final rows = await ex.query('app_settings', columns: ['value'], where: 'key = ?', whereArgs: [settingKey], limit: 1);
+    final l = rows.isEmpty ? 0 : (int.tryParse('${rows.first['value'] ?? ''}') ?? 0);
+    if (instIsLocked(at, l)) {
+      throw ArgumentError('Hisaab ${label(l)} tak band (lock) hai. Is tareekh ka kharcha / entry nahi ban sakti.');
     }
   }
 

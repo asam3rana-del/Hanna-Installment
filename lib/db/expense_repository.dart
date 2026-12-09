@@ -1,6 +1,7 @@
 
 import 'package:sqflite/sqflite.dart' show Transaction;
 
+import '../installment/inst_period_lock.dart';
 import '../models/misc_entities.dart';
 import 'app_database.dart';
 import 'cash_repository.dart' show planCashEntry;
@@ -73,6 +74,7 @@ class ExpenseRepository {
     required int now,
     int? createdAt, // backdated entries (e.g. Zakat paid on an earlier date)
   }) async {
+    await InstPeriodLock.checkIn(txn, createdAt ?? now); // mahina band => kharcha bhi nahi
     final expense = Expense(
       category: category,
       description: description,
@@ -132,6 +134,7 @@ class ExpenseRepository {
   static Future<void> deleteInTxn(Transaction txn, Expense e, {bool toBin = false}) async {
     final id = e.id;
     if (id == null) return;
+    await InstPeriodLock.checkIn(txn, e.createdAt);
     if (toBin) {
       final madeHereBin = e.serverId == null || e.serverId!.startsWith('expense:${DeviceTag.current}-');
       final refs = <String>{

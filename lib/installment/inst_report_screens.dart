@@ -5,6 +5,8 @@ import 'package:share_plus/share_plus.dart';
 import '../services/session.dart';
 import '../theme/theme_manager.dart';
 import '../utils/loc.dart';
+import 'inst_monthly_closing.dart';
+import 'inst_old_data_fix.dart';
 import 'inst_price_check.dart';
 import 'inst_period_lock_screen.dart';
 import 'inst_duplicate_check.dart';
@@ -204,6 +206,10 @@ class _InstReportsHubScreenState extends State<InstReportsHubScreen> {
           const InstSummaryScreen()),
       (Icons.calendar_month_outlined, Loc.t('Monthly Summary', 'ماہانہ خلاصہ'), Loc.t('Month + day-wise', 'مہینہ + دن وار'), p.blue,
           const InstSummaryScreen(monthly: true)),
+      (Icons.assignment_turned_in_outlined, Loc.t('Monthly Closing', 'ماہانہ کلوزنگ'), Loc.t('One page PDF / Excel', 'ایک صفحہ PDF / ایکسل'), p.navy,
+          const InstMonthlyClosingScreen()),
+      (Icons.history, Loc.t('Fix Old Data', 'پرانا ڈیٹا ٹھیک'), Loc.t('Old customers entered on one day', 'ایک دن میں ڈالے پرانے کسٹمر'), p.navy,
+          const InstOldDataFixScreen()),
       (Icons.price_check_outlined, Loc.t('Price Check', 'قیمت جانچ'), Loc.t('Sold below cost / wrong cost', 'خرید سے کم / غلط خرید'), p.red,
           const InstPriceCheckScreen()),
       (Icons.lock_clock_outlined, Loc.t('Close Month', 'مہینہ بند'), Loc.t('Lock old months', 'پرانے مہینے بند'), p.navy,

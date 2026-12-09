@@ -980,8 +980,21 @@ class InstPlanRepository {
 
   // ================================================================ home
 
+  // Home har dafa saare chalte plan parhta tha. Ab 60 sec tak yaad (data badla => fauran naya).
+  (int, int, int, InstCollectionStats)? _statsCache; // (changes, din, kab, nateeja)
+
   Future<InstCollectionStats> collectionStats({int? today}) async {
     final t = today ?? dayStart(DateTime.now());
+    final ver = InstRepository.instance.changes.value;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final c = _statsCache;
+    if (today == null && c != null && c.$1 == ver && c.$2 == t && now - c.$3 < 60000) return c.$4;
+    final r = await _collectionStats(t);
+    if (today == null) _statsCache = (ver, t, now, r);
+    return r;
+  }
+
+  Future<InstCollectionStats> _collectionStats(int t) async {
     final views = (await list(today: t)).where((v) => v.plan.isActive).toList();
     double dueToday = 0, overdue = 0, receivable = 0;
     var dueTodayCount = 0, overdueCount = 0;

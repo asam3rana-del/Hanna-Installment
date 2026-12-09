@@ -30,7 +30,7 @@ import 'sync_types.dart';
 /// STATUS: HEADER + PUSH + PULL + APPLY (hissa 1 + 2, sab 20 collections) + branch cleanup
 /// (count/delete) — `SyncApi.kt` mukammal. Wiring `installSyncWiring()` (settings_sync.dart) se main() mein
 /// hoti hai: `SyncRepository.backend = SyncApi.instance`, `afterApply = mergeOwnDuplicateExpenses`.
-class SyncApi implements SyncBackend, SyncCollectionHeartbeat, BranchSharing, ChunkedPull {
+class SyncApi implements SyncBackend, SyncCollectionHeartbeat, BranchSharing, ChunkedPull, DeviceApproval {
   SyncApi._();
   static final SyncApi instance = SyncApi._();
 
@@ -114,6 +114,92 @@ class SyncApi implements SyncBackend, SyncCollectionHeartbeat, BranchSharing, Ch
       // Doc purani build ka / nahi hai: naya epoch + poora replace => doosre devices ek dafa poori pull karenge.
       await ref.set({...base, 'e': newHeartbeatEpoch(), 'col': col});
     }
+  }
+
+  // ---------------------------------------------------------------- NAYA DEVICE ([DeviceApproval])
+
+  Future<(FirebaseFirestore, String)> _fsUid() async {
+    final fs = await _fsOrThrow();
+    final uid = await currentUid();
+    if (uid == null) throw StateError(Loc.t('Not signed in to the cloud yet.', 'ابھی کلاؤڈ میں سائن اِن نہیں ہوا۔'));
+    return (fs, uid);
+  }
+
+  @override
+  Future<String?> myDeviceUid() async {
+    try {
+      return (await _fsUid()).$2;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<Map<String, Object?>?> myMembership() async {
+    final (fs, uid) = await _fsUid();
+    final d = await fs.collection(branchMemberCollection).doc(uid).get(const GetOptions(source: Source.server));
+    final m = d.data();
+    return m == null ? null : _plain(m);
+  }
+
+  @override
+  Future<void> requestJoin({required String branch, required String name, required String device}) async {
+    final (fs, uid) = await _fsUid();
+    await fs.collection(joinRequestCollection).doc(uid).set(
+        {'branchId': branch, 'name': name, 'device': device, 'at': DateTime.now().millisecondsSinceEpoch});
+  }
+
+  @override
+  Future<Map<String, Object?>?> myJoinRequest() async {
+    final (fs, uid) = await _fsUid();
+    final d = await fs.collection(joinRequestCollection).doc(uid).get(const GetOptions(source: Source.server));
+    final m = d.data();
+    return m == null ? null : _plain(m);
+  }
+
+  @override
+  Future<void> cancelJoinRequest() async {
+    final (fs, uid) = await _fsUid();
+    await fs.collection(joinRequestCollection).doc(uid).delete();
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> joinRequests() async {
+    final fs = await _fsOrThrow();
+    final q = await fs.collection(joinRequestCollection).get(const GetOptions(source: Source.server));
+    return [for (final d in q.docs) {..._plain(d.data()), 'id': d.id}];
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> members() async {
+    final fs = await _fsOrThrow();
+    final q = await fs.collection(branchMemberCollection).get(const GetOptions(source: Source.server));
+    return [for (final d in q.docs) {..._plain(d.data()), 'id': d.id}];
+  }
+
+  @override
+  Future<void> approveJoin({required String uid, required String branch, required String role, required String name}) async {
+    final (fs, me) = await _fsUid();
+    await fs.collection(branchMemberCollection).doc(uid).set({
+      'branchId': branch,
+      'role': role,
+      'name': name,
+      'approvedBy': me,
+      'approvedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    await fs.collection(joinRequestCollection).doc(uid).delete();
+  }
+
+  @override
+  Future<void> rejectJoin(String uid) async {
+    final fs = await _fsOrThrow();
+    await fs.collection(joinRequestCollection).doc(uid).delete();
+  }
+
+  @override
+  Future<void> removeMember(String uid) async {
+    final fs = await _fsOrThrow();
+    await fs.collection(branchMemberCollection).doc(uid).delete();
   }
 
   // ---------------------------------------------------------------- BRANCHES ([BranchSharing])

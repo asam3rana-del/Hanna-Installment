@@ -3,6 +3,8 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../screens/cash_register_screen.dart';
+import '../db/cash_register_repository.dart';
 import '../app_info.dart';
 import '../screens/cash_screen.dart';
 import '../screens/login_screen.dart';
@@ -12,6 +14,7 @@ import '../services/crash_reporter.dart';
 import '../services/session.dart';
 import '../theme/theme_manager.dart';
 import '../utils/desktop_layout.dart';
+import '../sync/device_approval_screen.dart';
 import '../utils/loc.dart';
 import 'inst_opening_balance.dart';
 import 'inst_cash_sale_screens.dart';
@@ -116,6 +119,7 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
   String _shopName = '';
   String _shopPhone = '';
   double _payable = 0; // Step 31: suppliers ka kul baqi (hum ne dena hai)
+  String _tillNote = ''; // Roz ka cash milan: kal ka galla band nahi / aaj sham ko band karna
   bool _showMoney = false; // Step 32: Lena / Dena raqam chhupi; aankh dabane par
 
   /// Dashboard ka Sync button: abhi cloud se lena / dena (Settings > Sync Now jaisa).
@@ -238,6 +242,19 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
       try {
         payable = (await InstPurchaseRepository.instance.summary(from: 0, to: DateTime.now().millisecondsSinceEpoch + 1)).payable;
       } catch (_) {}
+      var till = '';
+      if (Session.isAdminOrManager) {
+        try {
+          final now = DateTime.now();
+          final y = await CashRegisterRepository.instance.find(registerDateKey(now.subtract(const Duration(days: 1))));
+          final t = await CashRegisterRepository.instance.find(registerDateKey(now));
+          if (y != null && !y.closed) {
+            till = Loc.t("Yesterday's till was not closed — count the cash and close it.", 'کل کا گلہ بند نہیں ہوا — کیش گن کر بند کریں۔');
+          } else if (now.hour >= 19 && (t == null || !t.closed)) {
+            till = Loc.t("Close today's till: count the cash and match it with the book.", 'آج کا گلہ بند کریں: کیش گن کر کتاب سے ملائیں۔');
+          }
+        } catch (_) {}
+      }
       final name = (await UserRepository.instance.getSetting('shop_name'))?.trim() ?? '';
       final phone = (await UserRepository.instance.getSetting('shop_phone'))?.trim() ?? '';
       if (mounted) {
@@ -248,6 +265,7 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
           if (isDesktopApp) desktopNavTitle.value = name;
           _shopPhone = phone;
           _payable = payable;
+          _tillNote = till;
         });
       }
     } catch (_) {}
@@ -549,6 +567,9 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
       if (mgr)
         _Tile(Icons.hub_outlined, Loc.t('All Branches', 'سب برانچیں'), Loc.t('Owner dashboard', 'مالک کا ڈیش بورڈ'), p.navy,
             () => _push(const InstBranchesScreen())),
+      if (mgr)
+        _Tile(Icons.phonelink_lock_outlined, Loc.t('Staff Phones', 'اسٹاف کے فون'), Loc.t('Approve / remove devices', 'ڈیوائس منظور / ہٹائیں'), p.teal,
+            () => _push(const DeviceApprovalScreen())),
     ];
     final tiles = <_Tile>[
       tNew,
@@ -665,6 +686,24 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
           child: RefreshIndicator(
             onRefresh: _load,
             child: ListView(padding: desk ? const EdgeInsets.fromLTRB(24, 20, 24, 32) : const EdgeInsets.fromLTRB(16, 16, 16, 32), children: [
+              // Roz ka cash milan: galla band karne ki yaad (sirf Admin / Manager).
+              if (_tillNote.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Material(
+                    color: p.amber.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    child: ListTile(
+                      leading: Icon(Icons.point_of_sale_outlined, color: p.amber),
+                      title: Text(_tillNote, style: TextStyle(color: p.textDark, fontWeight: FontWeight.w600)),
+                      trailing: Icon(Icons.chevron_right, color: p.textMuted),
+                      onTap: () async {
+                        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CashRegisterScreen()));
+                        _load();
+                      },
+                    ),
+                  ),
+                ),
               // Step 32: sab se upar Lena / Dena (chhupa — aankh dabakar dekhein), phir search, phir aaj ki qisten.
               if (desk) ...[
                 // PC: raqam + aaj ki qisten ek line mein.
@@ -684,7 +723,7 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
                       physics: const NeverScrollableScrollPhysics(),
                       mainAxisSpacing: 12,
                       crossAxisSpacing: 12,
-                      childAspectRatio: 2.4,
+                      childAspectRatio: 2.2,
                       children: [for (final t in tiles) _deskTile(p, t)],
                     ),
                   ),
@@ -755,10 +794,11 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
               const SizedBox(width: 12),
               Expanded(
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.textDark, fontWeight: FontWeight.bold, fontSize: 15)),
+                  // PC par naam kat-ta tha ("New Insta..."): ab 2 line, thora chhota.
+                  Text(t.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.textDark, fontWeight: FontWeight.bold, fontSize: 14, height: 1.15)),
                   const SizedBox(height: 2),
-                  Text(t.subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.textMuted, fontSize: 11.5)),
+                  Text(t.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.textMuted, fontSize: 11.5)),
                 ]),
               ),
             ]),

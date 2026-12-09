@@ -5,6 +5,7 @@ import '../services/demo_mode.dart';
 import '../services/session.dart';
 import '../sync/branch_config_store.dart';
 import '../sync/cloud_config_store.dart';
+import '../sync/device_approval_screen.dart';
 import '../sync/settings_sync.dart';
 import '../sync/sync_worker.dart';
 import '../utils/loc.dart';
@@ -804,6 +805,8 @@ class _CloudSyncSetupDialogState extends State<CloudSyncSetupDialog> {
                         child: Text(Loc.t('Copy', 'کاپی کریں')),
                       ),
                   ]),
+                  // Naya device: app ke andar maalik se ijazat (Firebase Console ki zaroorat nahi).
+                  if (_hasExisting && BranchConfigStore.isConfigured()) const JoinRequestCard(),
                 ]),
               ),
       ),
