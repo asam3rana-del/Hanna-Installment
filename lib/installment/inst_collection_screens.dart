@@ -184,12 +184,18 @@ class _InstCollectionListScreenState extends State<InstCollectionListScreen> {
         ),
         Container(
           margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-          padding: const EdgeInsets.all(14),
-          decoration: instCard(p),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          decoration: BoxDecoration(color: p.navy, borderRadius: BorderRadius.circular(14), border: Border(bottom: BorderSide(color: p.gold, width: 3))),
           child: Row(children: [
-            Text(Loc.t('${rows.length} customers', '${rows.length} کسٹمر'), style: TextStyle(color: p.textMuted, fontWeight: FontWeight.bold)),
-            const Spacer(),
-            Text(instRs(total), style: TextStyle(color: _w == CollectWindow.late ? p.red : p.navy, fontWeight: FontWeight.bold, fontSize: 18)),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(Loc.t('TO COLLECT', 'وصول کرنا ہے'),
+                    style: TextStyle(color: p.goldLight, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+                Text(Loc.t('${rows.length} customers', '${rows.length} کسٹمر'), style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 12)),
+              ]),
+            ),
+            Text(instRs(total),
+                style: TextStyle(color: _w == CollectWindow.late ? const Color(0xFFFFC9C2) : Colors.white, fontWeight: FontWeight.w800, fontSize: 21)),
           ]),
         ),
         Expanded(
@@ -210,46 +216,89 @@ class _InstCollectionListScreenState extends State<InstCollectionListScreen> {
     );
   }
 
+  /// Executive card (Dec 2026): naam + plan / saman, halat ka nishaan (lal = late, hara = aaj / agli), "Due now"
+  /// raqam bari, phir Call / WhatsApp aur sunehra "Receive" (plan khulta hai, wahan wasooli).
   Widget _row(AppPalette p, PlanView v) {
     final st = v.status;
     final late = st.daysLate > 0;
+    final (badge, badgeBg, badgeFg) = late
+        ? (Loc.t('${st.daysLate} days late', '${st.daysLate} دن لیٹ'), p.flatCoralBg, p.flatCoralFg)
+        : st.dueNow > 0.5
+            ? (Loc.t('Due today', 'آج واجب'), p.flatTealBg, p.flatTealFg)
+            : (st.next != null ? _d(st.next!.dueDate) : Loc.t('Paid', 'ادا'), p.fieldFill, p.textMuted);
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: () => _open(v),
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
         decoration: instCard(p),
-        child: Row(children: [
-          PartyAvatar(isCustomer: true, partyId: v.plan.customerId, name: v.customerName, radius: 22),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(v.customerName, style: TextStyle(color: p.textDark, fontWeight: FontWeight.bold, fontSize: 15)),
-              Text('${v.plan.planNo} • ${v.itemTitle}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.textMuted, fontSize: 11.5)),
-              const SizedBox(height: 2),
-              Row(children: [
-                Text(instRs(_amount(v)), style: TextStyle(color: late ? p.red : p.navy, fontWeight: FontWeight.bold)),
-                const SizedBox(width: 8),
-                if (late)
-                  Text(Loc.t('${st.daysLate} days late', '${st.daysLate} دن لیٹ'), style: TextStyle(color: p.red, fontSize: 11.5))
-                else if (st.next != null)
-                  Text(_d(st.next!.dueDate), style: TextStyle(color: p.textMuted, fontSize: 11.5)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            PartyAvatar(isCustomer: true, partyId: v.plan.customerId, name: v.customerName, radius: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(v.customerName, style: TextStyle(color: p.textDark, fontWeight: FontWeight.w700, fontSize: 15)),
+                Text('${v.itemTitle} • ${v.plan.planNo}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.textMuted, fontSize: 12)),
               ]),
-            ]),
-          ),
-          if (v.customerPhone.isNotEmpty)
-            IconButton(tooltip: Loc.t('Call', 'کال'), icon: Icon(Icons.call_outlined, color: p.teal), onPressed: () => _call(v.customerPhone)),
-          // WhatsApp: qist ki yaad-dihani (raqam, tareekh) seedha customer ki chat mein.
-          IconButton(
-            tooltip: Loc.t('WhatsApp reminder', 'واٹس ایپ یاد دہانی'),
-            icon: const Icon(Icons.chat_outlined, color: Color(0xFF128C7E)),
-            onPressed: () => remindPlan(context, v),
-          ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(20)),
+              child: Text(badge, style: TextStyle(color: badgeFg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(Loc.t('Due now', 'ابھی واجب'), style: TextStyle(color: p.textMuted, fontSize: 11)),
+                Text(instRs(_amount(v)), style: TextStyle(color: late ? p.red : p.navyInk, fontWeight: FontWeight.w800, fontSize: 17)),
+              ]),
+            ),
+            if (v.customerPhone.isNotEmpty)
+              _roundBtn(p, Icons.call_outlined, Loc.t('Call', 'کال'), () => _call(v.customerPhone)),
+            // WhatsApp: qist ki yaad-dihani (raqam, tareekh) seedha customer ki chat mein.
+            _roundBtn(p, Icons.chat_outlined, Loc.t('WhatsApp reminder', 'واٹس ایپ یاد دہانی'), () => remindPlan(context, v)),
+            const SizedBox(width: 4),
+            SizedBox(
+              height: 44,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.gold,
+                  foregroundColor: const Color(0xFF0D1B4B),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () => _open(v),
+                child: Text(Loc.t('Receive', 'وصول'), style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ]),
         ]),
       ),
     );
   }
+
+  Widget _roundBtn(AppPalette p, IconData icon, String tip, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Tooltip(
+          message: tip,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: p.border)),
+              child: Icon(icon, color: p.navyInk, size: 19),
+            ),
+          ),
+        ),
+      );
 }
 
 // ===================================================================== defaulters

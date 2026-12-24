@@ -88,12 +88,39 @@ class _ReceiveDialogState extends State<_ReceiveDialog> {
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: money,
-            decoration: instDeco(p, Loc.t('Amount', 'رقم')),
+            onChanged: (_) => setState(() {}),
+            style: TextStyle(color: p.navyInk, fontSize: 22, fontWeight: FontWeight.w800),
+            decoration: instDeco(p, Loc.t('Amount', 'رقم')).copyWith(prefixText: 'Rs '),
           ),
-          const SizedBox(height: 4),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text('${Loc.t('Remaining', 'باقی')}: ${instRs(widget.max)}', style: TextStyle(color: p.textMuted, fontSize: 11.5)),
+          const SizedBox(height: 8),
+          // Executive: jaldi chunne ke button — 1 qist / 2 qist / poora baqi.
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final (label, val) in <(String, double)>[
+              if (widget.defaultAmount > 0.5) (Loc.t('1 qist', '1 قسط'), widget.defaultAmount),
+              if (widget.defaultAmount > 0.5 && widget.defaultAmount * 2 < widget.max - 0.5) (Loc.t('2 qist', '2 قسط'), widget.defaultAmount * 2),
+              (Loc.t('Full', 'پورا'), widget.max),
+            ])
+              ChoiceChip(
+                label: Text('$label ${instRs(val)}'),
+                selected: (instParse(_amount.text) - val).abs() < 0.5,
+                onSelected: (_) => setState(() => _amount.text = instPlain(val)),
+              ),
+          ]),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(color: p.navy, borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Expanded(
+                child: Text(Loc.t('Remaining after this', 'اس کے بعد باقی'),
+                    style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 12.5)),
+              ),
+              Text(
+                instRs((widget.max - instParse(_amount.text) - (widget.allowDiscount ? instParse(_discount.text) : 0)).clamp(0, widget.max).toDouble()),
+                style: TextStyle(color: p.goldLight, fontWeight: FontWeight.w800, fontSize: 15),
+              ),
+            ]),
           ),
           if (widget.allowDiscount) ...[
             const SizedBox(height: 8),
@@ -171,7 +198,11 @@ class _ReceiveDialogState extends State<_ReceiveDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(Loc.t('Cancel', 'منسوخ'))),
-        FilledButton(onPressed: _ok, child: Text(Loc.t('Receive', 'وصول'))),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: p.gold, foregroundColor: const Color(0xFF0D1B4B)),
+          onPressed: _ok,
+          child: Text('${Loc.t('Receive', 'وصول')} ${instRs(instParse(_amount.text))}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
       ],
     );
   }

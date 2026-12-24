@@ -379,8 +379,8 @@ class _InstPlanDetailScreenState extends State<InstPlanDetailScreen> {
       backgroundColor: p.bg,
       floatingActionButton: v != null && v.plan.isActive
           ? FloatingActionButton.extended(
-              backgroundColor: p.teal,
-              foregroundColor: Colors.white,
+              backgroundColor: p.gold,
+              foregroundColor: const Color(0xFF0D1B4B),
               onPressed: () => _receive(v),
               icon: const Icon(Icons.payments_outlined),
               label: Text(Loc.t('Receive Qist', 'قسط وصول کریں')),
@@ -390,39 +390,42 @@ class _InstPlanDetailScreenState extends State<InstPlanDetailScreen> {
         instHeader(
           context,
           p,
-          v == null ? Loc.t('Plan', 'پلان') : '${v.plan.planNo}  •  ${v.customerName}',
-          v == null ? '' : planStatusLabel(v.plan.status),
+          v == null ? Loc.t('Plan', 'پلان') : (v.itemTitle.isNotEmpty ? v.itemTitle : v.plan.planNo),
+          v == null ? '' : '${v.plan.planNo}  •  ${v.customerName}  •  ${planStatusLabel(v.plan.status)}',
           actions: [
             if (v != null && v.plan.isActive)
               IconButton(
                   tooltip: Loc.t('Send reminder', 'یاد دہانی بھیجیں'),
                   icon: const Icon(Icons.notifications_active_outlined, color: Colors.white),
                   onPressed: () => _remind(v)),
+            // Executive: header mein sirf yaad-dahani + ⋮; PDF / print / QR card menu mein (pehle 5 icon the).
             if (v != null)
-              IconButton(
-                  tooltip: Loc.t('PDF statement', 'PDF اسٹیٹمنٹ'),
-                  icon: const Icon(Icons.picture_as_pdf_outlined, color: Colors.white),
-                  onPressed: () => InstPdf.sendStatement(context, v)),
-            if (v != null)
-              IconButton(
-                  tooltip: Loc.t('Print agreement / statement (A4)', 'اقرار نامہ / اسٹیٹمنٹ پرنٹ (A4)'),
-                  icon: const Icon(Icons.print_outlined, color: Colors.white),
-                  onPressed: () => _printStatement(v)),
-            if (v != null)
-              IconButton(
-                  tooltip: Loc.t('Customer QR card', 'کسٹمر QR کارڈ'),
-                  icon: const Icon(Icons.qr_code_2, color: Colors.white),
-                  onPressed: () => _card(v)),
-            if (v != null && (Session.isAdminOrManager))
               PopupMenuButton<String>(
                 iconColor: Colors.white,
-                onSelected: (a) => _menu(a, v),
+                onSelected: (a) {
+                  switch (a) {
+                    case 'pdf':
+                      InstPdf.sendStatement(context, v);
+                    case 'print':
+                      _printStatement(v);
+                    case 'card':
+                      _card(v);
+                    default:
+                      _menu(a, v);
+                  }
+                },
                 itemBuilder: (_) => [
+                  PopupMenuItem(value: 'pdf', child: Text(Loc.t('PDF statement', 'PDF اسٹیٹمنٹ'))),
+                  PopupMenuItem(value: 'print', child: Text(Loc.t('Print agreement / statement (A4)', 'اقرار نامہ / اسٹیٹمنٹ پرنٹ (A4)'))),
+                  PopupMenuItem(value: 'card', child: Text(Loc.t('Customer QR card', 'کسٹمر QR کارڈ'))),
+                  if (Session.isAdminOrManager) ...[
+                  const PopupMenuDivider(),
                   PopupMenuItem(value: 'thumb', child: Text(Loc.t('Add thumb photo', 'انگوٹھے کی تصویر لگائیں'))),
                   if (v.plan.isActive) PopupMenuItem(value: 'exchange', child: Text(Loc.t('Exchange item', 'سامان بدلیں'))),
                   if (v.plan.isActive) PopupMenuItem(value: 'reschedule', child: Text(Loc.t('Change installments (reschedule)', 'قسطیں تبدیل کریں'))),
                   if (v.plan.isActive) PopupMenuItem(value: 'repossess', child: Text(Loc.t('Take item back', 'سامان واپس لیں'))),
                   if (Session.isAdmin) PopupMenuItem(value: 'delete', child: Text(Loc.t('Delete plan (mistake)', 'پلان حذف (غلطی)'))),
+                  ],
                 ],
               ),
           ],
@@ -437,9 +440,9 @@ class _InstPlanDetailScreenState extends State<InstPlanDetailScreen> {
                       child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 100), children: [
                         // PC: bayen customer + hisaab + wasooliyan, dayen qiston ka schedule.
                         ...deskSplit(context, [
-                          _people(p, v),
-                          const SizedBox(height: 12),
                           _totals(p, v),
+                          const SizedBox(height: 12),
+                          _people(p, v),
                         ], [
                           instSectionTitle(p, Loc.t('SCHEDULE', 'قسطوں کا شیڈول')),
                           Container(
@@ -552,41 +555,76 @@ class _InstPlanDetailScreenState extends State<InstPlanDetailScreen> {
     );
   }
 
+  /// Executive (Dec 2026): navy card — baqi raqam sab se bari, progress, kitni qisten ada; phir agli / late patti;
+  /// phir plan ka hisaab (naqd qeemat, advance, kul, qisten) saaf label ke saath.
   Widget _totals(AppPalette p, PlanView v) {
     final st = v.status;
-    Widget box(String label, String value, Color c) => Expanded(
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: instCard(p),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: TextStyle(color: p.textMuted, fontSize: 11.5)),
-              const SizedBox(height: 4),
-              FittedBox(
+    final total = v.advancePaid + st.installmentTotal;
+    final received = st.paid + v.advancePaid;
+    final pct = total <= 0 ? 0.0 : (received / total).clamp(0.0, 1.0);
+    final linesPaid = st.lines.where((l) => l.remaining <= 0.5).length;
+    final (chip, chipColor) = !v.plan.isActive
+        ? (planStatusLabel(v.plan.status), const Color(0xFFC9CFE3))
+        : st.overdue > 0.5
+            ? (Loc.t('${st.daysLate} days late', '${st.daysLate} دن لیٹ'), const Color(0xFFFFC9C2))
+            : (Loc.t('On time', 'وقت پر'), const Color(0xFFBFF0DD));
+    Widget row(String k, String val, {bool strong = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(children: [
+            Expanded(child: Text(k, style: TextStyle(color: p.textMuted, fontSize: 13))),
+            Text(val, style: TextStyle(color: strong ? p.navyInk : p.textDark, fontSize: 13.5, fontWeight: strong ? FontWeight.w800 : FontWeight.w600)),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        decoration: BoxDecoration(
+          color: p.navy,
+          borderRadius: BorderRadius.circular(18),
+          border: Border(bottom: BorderSide(color: p.gold, width: 3)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(Loc.t('REMAINING', 'باقی'), style: TextStyle(color: p.goldLight, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+          const SizedBox(height: 2),
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Flexible(
+              child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text(value, style: TextStyle(color: c, fontWeight: FontWeight.bold, fontSize: 17)),
+                child: Text(instRs(st.remaining), style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
               ),
-            ]),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(20)),
+              child: Text(chip, style: TextStyle(color: chipColor, fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(value: pct, minHeight: 8, backgroundColor: Colors.white.withOpacity(0.15), color: p.gold),
           ),
-        );
-    return Column(children: [
-      Row(children: [
-        box(Loc.t('Total price', 'کل قیمت'), instRs(v.plan.totalPrice), p.textDark),
-        const SizedBox(width: 10),
-        box(Loc.t('Received', 'وصول'), instRs(st.paid + v.advancePaid), p.teal),
-        const SizedBox(width: 10),
-        box(Loc.t('Remaining', 'باقی'), instRs(st.remaining), p.navy),
-      ]),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(
+              child: Text('${instRs(received)} ${Loc.t('received of', 'وصول، کل')} ${instRs(total)}',
+                  style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 12)),
+            ),
+            Text(Loc.t('$linesPaid of ${st.lines.length} paid', '${st.lines.length} میں سے $linesPaid ادا'),
+                style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 12)),
+          ]),
+        ]),
+      ),
       if (v.plan.isActive && (st.overdue > 0.5 || st.next != null)) ...[
         const SizedBox(height: 10),
         Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: (st.overdue > 0.5 ? p.red : p.teal).withOpacity(0.1),
-            borderRadius: BorderRadius.circular(14),
-          ),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          decoration: BoxDecoration(color: st.overdue > 0.5 ? p.flatCoralBg : p.flatTealBg, borderRadius: BorderRadius.circular(14)),
           child: Row(children: [
-            Icon(st.overdue > 0.5 ? Icons.warning_amber_rounded : Icons.event_available, color: st.overdue > 0.5 ? p.red : p.teal),
+            Icon(st.overdue > 0.5 ? Icons.warning_amber_rounded : Icons.event_available,
+                color: st.overdue > 0.5 ? p.flatCoralFg : p.flatTealFg),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -595,25 +633,34 @@ class _InstPlanDetailScreenState extends State<InstPlanDetailScreen> {
                         'لیٹ: ${instRs(st.overdue)} (${st.overdueCount} قسط، ${st.daysLate} دن)')
                     : Loc.t('Next: ${instRs(st.next!.remaining)} on ${_d(st.next!.dueDate)}',
                         'اگلی: ${instRs(st.next!.remaining)} — ${_d(st.next!.dueDate)}'),
-                style: TextStyle(color: p.textDark, fontWeight: FontWeight.w600),
+                style: TextStyle(color: st.overdue > 0.5 ? p.flatCoralFg : p.flatTealFg, fontWeight: FontWeight.w700),
               ),
             ),
           ]),
         ),
       ],
-      const SizedBox(height: 8),
-      Text(
-        '${Loc.t('Cash', 'نقد')} ${instRs(v.plan.cashPrice)}  •  ${Loc.t('Advance', 'ایڈوانس')} ${instRs(v.plan.advance)}  •  '
-        '${v.plan.count} × ${freqLabel(v.plan.frequency)}'
-        '${v.finesTaken > 0 ? '  •  ${Loc.t('Fines', 'جرمانہ')} ${instRs(v.finesTaken)}' : ''}',
-        style: TextStyle(color: p.textMuted, fontSize: 11.5),
+      instSectionTitle(p, Loc.t('PLAN', 'پلان')),
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        decoration: instCard(p),
+        child: Column(children: [
+          row(Loc.t('Cash price', 'نقد قیمت'), instRs(v.plan.cashPrice)),
+          row(Loc.t('Advance', 'ایڈوانس'), instRs(v.plan.advance)),
+          row(Loc.t('Total price', 'کل قیمت'), instRs(v.plan.totalPrice), strong: true),
+          row(Loc.t('Installments', 'قسطیں'), '${v.plan.count} × ${freqLabel(v.plan.frequency)}'),
+          if (v.finesTaken > 0) row(Loc.t('Fines', 'جرمانہ'), instRs(v.finesTaken)),
+          if (v.discountGiven > 0) row(Loc.t('Discount', 'رعایت'), instRs(v.discountGiven)),
+        ]),
       ),
       if (kShowProfitOutsideReports && Session.isAdminOrManager && v.plan.costPrice > 0)
-        Text(
-          // Discount: qist mein ginti hoti hai magar paisa nahi aata — munafe se poora kam.
-          '${Loc.t('Profit', 'منافع')}: ${instRs(planRealizedProfitOf(v.plan, v.payments) ?? 0)}'
-          ' ${Loc.t('received of', 'وصول، کل')} ${instRs(v.plan.totalPrice - v.plan.costPrice - v.discountGiven)}',
-          style: TextStyle(color: p.textMuted, fontSize: 11.5),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            // Discount: qist mein ginti hoti hai magar paisa nahi aata — munafe se poora kam.
+            '${Loc.t('Profit', 'منافع')}: ${instRs(planRealizedProfitOf(v.plan, v.payments) ?? 0)}'
+            ' ${Loc.t('received of', 'وصول، کل')} ${instRs(v.plan.totalPrice - v.plan.costPrice - v.discountGiven)}',
+            style: TextStyle(color: p.textMuted, fontSize: 11.5),
+          ),
         ),
     ]);
   }

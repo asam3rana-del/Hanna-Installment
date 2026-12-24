@@ -690,25 +690,52 @@ class _NewInstallmentScreenState extends State<NewInstallmentScreen> {
         );
     final cost = _item?.costPrice ?? 0;
     final dates = [for (var i = 0; i < q.count; i++) dueDateOf(_firstDue, _freq, i)];
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: instCard(p),
-      child: Column(children: [
-        line(Loc.t('Sale price', 'فروخت قیمت'), instRs(q.totalPrice), bold: true),
-        line(Loc.t('Advance', 'ایڈوانس'), instRs(q.advance)),
-        line(Loc.t('To pay in installments', 'قسطوں میں'), instRs(q.installmentTotal)),
-        const Divider(),
-        line('${q.count} × ${Loc.t('installment', 'قسط')}', instRs(q.each), c: p.navy, bold: true),
-        if (q.last != q.each) line(Loc.t('Last installment', 'آخری قسط'), instRs(q.last)),
-        line(Loc.t('First / last date', 'پہلی / آخری تاریخ'), '${_d(dates.first)}  →  ${_d(dates.last)}'),
-        if (kShowProfitOutsideReports && Session.isAdminOrManager && cost > 0) ...[
-          const Divider(),
-          line(Loc.t('Purchase (cost)', 'خرید'), instRs(cost)),
-          line(Loc.t('Profit (sale − purchase)', 'منافع (فروخت − خرید)'), instRs(q.totalPrice - cost),
-              c: q.totalPrice >= cost ? p.teal : p.red),
-        ],
-      ]),
-    );
+    // Executive (Dec 2026): navy card — har qist ki raqam sab se bari, phir kul / advance / tareekhen.
+    Widget cell(String a, String b, {bool gold = false}) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(a, style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 11)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(b, style: TextStyle(color: gold ? p.goldLight : Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+            ),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        decoration: BoxDecoration(color: p.navy, borderRadius: BorderRadius.circular(16), border: Border(bottom: BorderSide(color: p.gold, width: 3))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${freqLabel(_freq).toUpperCase()} ${Loc.t('INSTALLMENT', 'قسط')}',
+              style: TextStyle(color: p.goldLight, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+          const SizedBox(height: 2),
+          Text(instRs(q.each), style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
+          Text(
+            '× ${q.count}${q.last != q.each ? '  •  ${Loc.t('last', 'آخری')} ${instRs(q.last)}' : ''}  •  ${_d(dates.first)} → ${_d(dates.last)}',
+            style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 12.5),
+          ),
+          const SizedBox(height: 12),
+          Container(height: 1, color: Colors.white.withOpacity(0.15)),
+          const SizedBox(height: 10),
+          Row(children: [
+            cell(Loc.t('Sale price', 'فروخت قیمت'), instRs(q.totalPrice), gold: true),
+            cell(Loc.t('Advance', 'ایڈوانس'), instRs(q.advance)),
+            cell(Loc.t('In installments', 'قسطوں میں'), instRs(q.installmentTotal)),
+          ]),
+        ]),
+      ),
+      if (kShowProfitOutsideReports && Session.isAdminOrManager && cost > 0)
+        Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: instCard(p),
+          child: Column(children: [
+            line(Loc.t('Purchase (cost)', 'خرید'), instRs(cost)),
+            line(Loc.t('Profit (sale − purchase)', 'منافع (فروخت − خرید)'), instRs(q.totalPrice - cost),
+                c: q.totalPrice >= cost ? p.teal : p.red),
+          ]),
+        ),
+    ]);
   }
 }
 
