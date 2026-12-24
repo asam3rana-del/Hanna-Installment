@@ -96,116 +96,8 @@ jobs:
       - name: flutter test
         run: flutter test --reporter expanded
 
-  build-ios:
-    name: Build iOS (unsigned)
-    needs: analyze-test
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: 'stable'
-          cache: true
-
-      # workmanager_apple 0.9.4+ iOS 26 ke APIs (BGContinuedProcessingTask) use karta hai — Xcode 26 SDK zaroori.
-      # macos-15 runner ka default Xcode 16 hai; wahan install shuda sab se naya Xcode 26 chuno.
-      - name: Select Xcode 26
-        run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$X" ]; then
-            echo "::error::Runner par Xcode 26 nahi mila. Maujood:"; ls -d /Applications/Xcode*.app; exit 1
-          fi
-          sudo xcode-select -s "$X"
-          xcodebuild -version
-
-      # Flutter 3.44+ mein Swift Package Manager default hai; kuch plugins (mlkit, bluetooth printer) abhi
-      # CocoaPods par hain aur neeche ke Podfile steps CocoaPods maante hain — is liye CI mein purana raasta.
-      - run: flutter config --no-enable-swift-package-manager
-
-      # Repo has no ios/ or android/ folders, so generate them.
-      # App ID: Android tools/android_fix.sh mein, iOS neeche "Set iOS app name" step mein (com.hannasolutions.installment).
-      - run: flutter create --platforms=ios,android --project-name hanna_installment .
-
-      # Flutter 3.47 ka `flutter create` dependencies naye patch par upgrade kar deta hai — commit wali lock wapas.
-      - run: git checkout -- pubspec.yaml pubspec.lock
-
-      # App ka naam (home screen par): Hanna Installment.
-      - name: Set iOS app name
-        run: |
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Hanna Installment'" ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleName 'Hanna Installment'" ios/Runner/Info.plist
-          # App ID (bundle identifier) — Android ke saath ek jaisa. Kabhi na badlein.
-          sed -i '' -E 's/PRODUCT_BUNDLE_IDENTIFIER = com\.example\.[A-Za-z0-9_]+/PRODUCT_BUNDLE_IDENTIFIER = com.hannasolutions.installment/g' ios/Runner.xcodeproj/project.pbxproj
-          grep -m3 "PRODUCT_BUNDLE_IDENTIFIER" ios/Runner.xcodeproj/project.pbxproj
-          ! grep -q "PRODUCT_BUNDLE_IDENTIFIER = com.example" ios/Runner.xcodeproj/project.pbxproj || { echo "::error::iOS bundle id nahi badla"; exit 1; }
-
-      # App icon (Hanna Installment) — ek 1024px icon, Xcode baqi sizes khud banata hai.
-      - name: Set iOS app icon
-        run: |
-          rm -rf ios/Runner/Assets.xcassets/AppIcon.appiconset
-          cp -R branding/ios/AppIcon.appiconset ios/Runner/Assets.xcassets/
-          ls ios/Runner/Assets.xcassets/AppIcon.appiconset
-
-      # iOS privacy strings: inke baghair camera (Bill Scan), gallery, contacts (party phone), Face ID
-      # (fingerprint login) ya Bluetooth printer kholte hi iOS app ko foran band (crash) kar deta hai,
-      # aur App Store review bhi reject karta hai.
-      - name: Set iOS usage descriptions
-        run: |
-          P=ios/Runner/Info.plist
-          add() { /usr/libexec/PlistBuddy -c "Delete :$1" "$P" 2>/dev/null || true; /usr/libexec/PlistBuddy -c "Add :$1 string '$2'" "$P"; }
-          add NSCameraUsageDescription "IMEI / barcode scan aur customer ki tasveer ke liye camera chahiye."
-          add NSPhotoLibraryUsageDescription "Bill ki tasveer gallery se chunne ke liye."
-          add NSContactsUsageDescription "Party ka phone number contacts se bharne ke liye."
-          add NSFaceIDUsageDescription "Face ID se login aur app lock ke liye."
-          add NSBluetoothAlwaysUsageDescription "Bluetooth bill printer se print karne ke liye."
-          add NSBluetoothPeripheralUsageDescription "Bluetooth bill printer se print karne ke liye."
-          add NSLocalNetworkUsageDescription "WiFi / network bill printer se print karne ke liye."
-          grep -c "UsageDescription" "$P"
-
-      # google_mlkit_* (Bill Scan OCR) needs iOS 15.5+; Flutter 3.47 ka template minimum 15.0 hai.
-      - name: Set iOS deployment target to 15.5
-        run: |
-          [ -f ios/Podfile ] || { echo "::error::ios/Podfile nahi bani (SPM band hona chahiye tha)"; exit 1; }
-          sed -i '' -E "s/^#? *platform :ios.*/platform :ios, '15.5'/" ios/Podfile
-          sed -i '' -E "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = 15.5;/g" ios/Runner.xcodeproj/project.pbxproj
-          grep -m3 "IPHONEOS_DEPLOYMENT_TARGET" ios/Runner.xcodeproj/project.pbxproj
-
-      # Pods (e.g. resource bundles) otherwise ask for a Development Team even with --no-codesign.
-      - name: Disable code signing for Pods
-        run: |
-          perl -0pi -e 's/(flutter_additional_ios_build_settings\(target\)\n)/$1    target.build_configurations.each do |c|\n      c.build_settings["CODE_SIGNING_ALLOWED"] = "NO"\n      c.build_settings["CODE_SIGNING_REQUIRED"] = "NO"\n      c.build_settings["EXPANDED_CODE_SIGN_IDENTITY"] = ""\n    end\n/' ios/Podfile
-          grep -n "CODE_SIGN" ios/Podfile
-
-      - name: flutter pub get (lockfile check)
-        shell: bash
-        run: |
-          flutter pub get
-          if [ ! -f pubspec.lock ]; then
-            echo "::error::pubspec.lock is missing. Commit it to the repository root."
-            exit 1
-          elif ! git diff --quiet --ignore-cr-at-eol -- pubspec.lock; then
-            if [ "$ACCEPT_NEW_LOCK" = "1" ]; then
-              echo "::warning::pubspec.lock badli (accept_new_lockfile=true). Artifact 'pubspec-lock' download karke repo mein commit karein."
-            else
-              echo "::error::pubspec.lock is out of date with pubspec.yaml. Run 'flutter pub get' and commit the updated lockfile (ya Run workflow mein accept_new_lockfile tick karein)."
-              git diff -- pubspec.lock | head -50
-              exit 1
-            fi
-          fi
-
-      # Unsigned build — good enough to confirm it compiles for iOS.
-      # To install on a real iPad you need a signed IPA: open ios/Runner.xcworkspace
-      # in Xcode on a Mac, set your Apple Developer team under Signing & Capabilities,
-      # then Product > Archive (or use TestFlight for wider distribution).
-      - run: flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }}
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ios-build
-          path: build/ios/iphoneos/Runner.app
+  # iOS build hata di (2026-12-24, user ki darkhwast): iOS app nahi banani, aur macOS runner aksar milta nahi
+  # ("job was not acquired") — poori build bewajah fail dikhti thi. Wapas chahiye to git history se build-ios job.
 
   build-android:
     name: Build Android APK
@@ -237,8 +129,8 @@ jobs:
           channel: 'stable'
           cache: true
 
-      # App ID: Android tools/android_fix.sh mein, iOS neeche "Set iOS app name" step mein (com.hannasolutions.installment).
-      - run: flutter create --platforms=ios,android --project-name hanna_installment .
+      # App ID: Android tools/android_fix.sh mein (com.hannasolutions.installment).
+      - run: flutter create --platforms=android --project-name hanna_installment .
 
       # Flutter 3.47 ka `flutter create` dependencies naye patch par upgrade kar deta hai — commit wali lock wapas.
       - run: git checkout -- pubspec.yaml pubspec.lock
