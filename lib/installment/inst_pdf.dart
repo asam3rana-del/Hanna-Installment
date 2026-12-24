@@ -39,7 +39,6 @@ class InstPdf {
   static const _navy = PdfColor.fromInt(0xFF2E3242);
   static const _gray = PdfColor.fromInt(0xFF8A90A6);
   static const _line = PdfColor.fromInt(0xFFE3E6EF);
-  static const _red = PdfColor.fromInt(0xFFD64545);
 
   static pw.Font? _urduFont;
   static pw.MemoryImage? _logo;
