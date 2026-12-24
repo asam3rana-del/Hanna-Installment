@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../utils/desktop_layout.dart';
@@ -18,9 +19,12 @@ import '../utils/desktop_layout.dart';
 class PcCloudLogin {
   PcCloudLogin._();
 
-  static bool get supported => isDesktopApp;
+  /// Pehle sirf PC; ab har device (phone / tab bhi): reinstall / "Clear data" / naya phone par bhi wahi UID, Console mein
+  /// dobara `branch_members` nahi banana parta. Khali chhorein to purana anonymous tareeqa.
+  static bool get supported => !kIsWeb;
 
-  static const FlutterSecureStorage _storage = FlutterSecureStorage();
+  static const FlutterSecureStorage _storage =
+      FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
   static const String _kEmail = 'pc_cloud_login.email';
   static const String _kPassword = 'pc_cloud_login.password';
 

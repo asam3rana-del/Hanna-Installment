@@ -143,7 +143,7 @@ class InstUpdate {
 
   static Future<({UpdateInfo? info, String error})> fetchDetailed() async {
     final plat = _platform;
-    if (plat == null || AppInfo.updateUrl.isEmpty) return (info: null, error: 'not supported');
+    if (plat == null || AppInfo.updateUrl.isEmpty || AppInfo.isPlayStoreBuild) return (info: null, error: 'not supported');
     final errors = <String>[];
     for (final (uri, headers) in _sources()) {
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
@@ -187,7 +187,7 @@ class InstUpdate {
   /// Home khulne par: 6 ghante mein ek dafa, chup chaap. Local build (0) par kuch nahi.
   static Future<void> checkOnStart(BuildContext context) async {
     final cur = currentBuild;
-    if (cur <= 0 || _showing) return;
+    if (cur <= 0 || _showing || AppInfo.isPlayStoreBuild) return;
     try {
       // Pichhla update adhoora pada hai => wahin se (6 ghante ka intezar nahi).
       if (await resumePending(context)) return;
