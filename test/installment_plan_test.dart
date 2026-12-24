@@ -130,6 +130,22 @@ void main() {
     expect(t, contains('Rs 4340'));
     expect(t, contains('Late fine: Rs 200'));
     expect(t, contains('Plan complete'));
+    expect(t, isNot(contains('Khata No')));
+    final k = receiptText(
+      shopName: 'Hanna Mobile',
+      planNo: 'Q-0008',
+      customerName: 'Adnan',
+      itemTitle: 'Pixel 7A',
+      amount: 2340,
+      fine: 0,
+      method: 'cash',
+      paidAt: DateTime(2026, 12, 24).millisecondsSinceEpoch,
+      remaining: 45000,
+      nextDue: null,
+      nextAmount: 0,
+      khataNo: ' 167 ',
+    );
+    expect(k, contains('Customer: Adnan\nKhata No: 167\nItem: Pixel 7A'));
     expect(parseIdList('[3, 5]'), [3, 5]);
     expect(parseIdList('bad'), isEmpty);
   });

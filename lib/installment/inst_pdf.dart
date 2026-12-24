@@ -441,6 +441,7 @@ class InstPdf {
     // Dukaandar ki apni Raast / JazzCash / bank tafseel (Settings) — khali ho to receipt par kuch nahi.
     final payInfo = (await PaymentInfo.load()).trim();
     final payQr = await _img(await ShopPayQr.path());
+    final khataNo = ((await InstRepository.instance.profile(v.plan.customerId))?.khataNo ?? '').trim();
     // Receipt hamesha English mein (Step 30) — customer / doosre log aasani se parh sakein.
 
     List<pw.Widget> build() => [
@@ -450,6 +451,7 @@ class InstPdf {
             pw.Expanded(
               child: pw.Column(children: [
                 _kv('Customer', v.customerName, bold: true),
+                if (khataNo.isNotEmpty) _kv('Khata No', khataNo),
                 _kv('Item', v.itemTitle),
                 if (v.item != null && v.item!.primaryId.isNotEmpty) _kv('ID', v.item!.primaryId),
                 _kv('Date', DateFormat('dd-MM-yyyy  h:mm a').format(DateTime.fromMillisecondsSinceEpoch(pay.paidAt))),

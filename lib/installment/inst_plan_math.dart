@@ -339,6 +339,7 @@ String receiptText({
   required double nextAmount,
   String kind = payInstallment,
   String payInfo = '',
+  String khataNo = '',
 }) {
   String d(int ms) {
     final t = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -350,7 +351,10 @@ String receiptText({
     ..writeln(shopName.trim().isEmpty ? 'Installment Receipt' : shopName.trim())
     ..writeln('------------------------')
     ..writeln('Plan: $planNo')
-    ..writeln('Customer: $customerName')
+    ..writeln('Customer: $customerName');
+  // Khata no. (customer ke register / card wala) — khali ho to line nahi.
+  if (khataNo.trim().isNotEmpty) b.writeln('Khata No: ${khataNo.trim()}');
+  b
     ..writeln('Item: $itemTitle')
     ..writeln('Date: ${d(paidAt)}')
     ..writeln(kind == payDiscount

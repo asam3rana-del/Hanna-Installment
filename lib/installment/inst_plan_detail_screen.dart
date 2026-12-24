@@ -137,6 +137,7 @@ class _InstPlanDetailScreenState extends State<InstPlanDetailScreen> {
       nextAmount: next?.remaining ?? 0,
       kind: pay.kind,
       payInfo: await PaymentInfo.load(),
+      khataNo: (await InstRepository.instance.profile(v.plan.customerId))?.khataNo ?? '',
     );
   }
 
