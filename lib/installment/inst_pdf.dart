@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart'
@@ -432,82 +433,320 @@ class InstPdf {
   static Future<Uint8List> receiptBytes(PlanView v, InstPayment pay, {required double remainingAfter}) =>
       _safe(() => _receipt(v, pay, remainingAfter));
 
+  // Executive raseed (Dec 2026, user ne Design A chuna): navy + sunehri patti, monogram / logo, raqam ka bara
+  // navy dabba + "PAID" mohar, hisaab + progress bar, baqi, agli qist, payment tafseel + QR, dastakhat, footer.
+  static const _exNavy = PdfColor.fromInt(0xFF0D1B4B);
+  static const _exNavy2 = PdfColor.fromInt(0xFF16285F);
+  static const _exGold = PdfColor.fromInt(0xFFC9A227);
+  static const _exGoldL = PdfColor.fromInt(0xFFF3E7C0);
+  static const _exSoft = PdfColor.fromInt(0xFFF6F7FB);
+  static const _exLine = PdfColor.fromInt(0xFFE3E6EE);
+  static const int _aInk = 0xFF1F2430, _aMuted = 0xFF7A8197, _aWhite = 0xFFFFFFFF, _aGold = 0xFFC9A227;
+  static const int _aGoldL = 0xFFF3E7C0, _aNavy = 0xFF0D1B4B, _aGreen = 0xFF0F8A6B, _aSub = 0xFFC9CFE3;
+
+  /// Dukaan ke naam ke pehle harf (logo na ho to monogram): "Ibtisaam Traders" => "IT".
+  static String _initials(String name) {
+    final w = name.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+    if (w.isEmpty) return 'H';
+    return w.take(2).map((x) => String.fromCharCode(x.runes.first)).join().toUpperCase();
+  }
+
+  static pw.Widget _exLabel(String t, {int argb = _aMuted}) => pw.Text(t.toUpperCase(),
+      style: pw.TextStyle(fontSize: 6.5, fontWeight: pw.FontWeight.bold, color: PdfColor.fromInt(argb), letterSpacing: 0.4));
+
+  static pw.Widget _exField(String k, String v, {bool bold = true, double size = 9.5}) =>
+      pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        _exLabel(k),
+        pw.SizedBox(height: 2),
+        _t(v.isEmpty ? '-' : v, size: size, bold: bold, argb: _aInk),
+      ]);
+
+  static pw.Widget _exRow(String k, String v) => pw.Container(
+        padding: const pw.EdgeInsets.symmetric(vertical: 3.5),
+        decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _exLine, width: 0.5))),
+        child: pw.Row(children: [
+          pw.Expanded(child: _t(k, size: 8.5, argb: _aMuted)),
+          _t(v, size: 8.5, bold: true, argb: _aInk),
+        ]),
+      );
+
   static Future<Uint8List> _receipt(PlanView v, InstPayment pay, double remainingAfter) async {
     await _assets();
     final shop = await loadShopHeader();
-    await PartyPhotoStore.instance.ensureLoaded();
-    final face = await _img(PartyPhotoStore.instance.pathFor(true, v.plan.customerId));
     final next = v.status.next;
-    // Dukaandar ki apni Raast / JazzCash / bank tafseel (Settings) — khali ho to receipt par kuch nahi.
+    // Dukaandar ki apni Raast / JazzCash / bank tafseel (Settings) — khali ho to raseed par kuch nahi.
     final payInfo = (await PaymentInfo.load()).trim();
+    final payLines = [for (final l in payInfo.split('\n')) if (l.trim().isNotEmpty) l.trim()].take(5).toList();
     final payQr = await _img(await ShopPayQr.path());
     final khataNo = ((await InstRepository.instance.profile(v.plan.customerId))?.khataNo ?? '').trim();
     // Receipt hamesha English mein (Step 30) — customer / doosre log aasani se parh sakein.
+    final shopName = shop.name.isEmpty ? 'Hanna Installment' : shop.name;
+    final paidAt = DateTime.fromMillisecondsSinceEpoch(pay.paidAt);
+    // Kya ye sab se taza payment hai? Tab hi aaj ki ginti / late raqam (purani raseed par ghalat hoti).
+    final latest = (remainingAfter - v.status.remaining).abs() < 0.5;
+    final total = v.advancePaid + v.status.installmentTotal;
+    final paidToDate = math.max(0.0, total - remainingAfter);
+    final pct = total <= 0 ? 0.0 : (paidToDate / total).clamp(0.0, 1.0);
+    final linesPaid = v.status.lines.where((l) => l.remaining <= 0.5).length;
+    final linesAll = v.status.lines.length;
+    final itemId = v.item?.primaryId ?? '';
+    final label = switch (pay.kind) {
+      payAdvance => 'Advance received',
+      payDiscount => 'Discount given',
+      _ => 'Amount received',
+    };
 
-    List<pw.Widget> build() => [
-          _header(shop, 'Receipt', '${v.plan.planNo}-${pay.id}'),
-          pw.SizedBox(height: 8),
-          pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Expanded(
-              child: pw.Column(children: [
-                _kv('Customer', v.customerName, bold: true),
-                if (khataNo.isNotEmpty) _kv('Khata No', khataNo),
-                _kv('Item', v.itemTitle),
-                if (v.item != null && v.item!.primaryId.isNotEmpty) _kv('ID', v.item!.primaryId),
-                _kv('Date', DateFormat('dd-MM-yyyy  h:mm a').format(DateTime.fromMillisecondsSinceEpoch(pay.paidAt))),
-              ]),
-            ),
-            if (face != null) _photo(face, 54, 64, ''),
-          ]),
+    pw.Widget header() => pw.Column(children: [
           pw.Container(
-            margin: const pw.EdgeInsets.symmetric(vertical: 10),
-            padding: const pw.EdgeInsets.all(10),
-            decoration: pw.BoxDecoration(border: pw.Border.all(color: _teal, width: 1), borderRadius: pw.BorderRadius.circular(6)),
-            child: pw.Column(children: [
-              _kv(pay.kind == payAdvance ? 'Advance' : (pay.kind == payDiscount ? 'Discount' : 'Installment received'), _rs(pay.amount), bold: true, argb: 0xFF0F9B8E),
-              if (pay.fine > 0) _kv('Late fine', _rs(pay.fine)),
-              _kv('Total', _rs(pay.amount + pay.fine), bold: true),
-              _kv('Method', pay.method == 'bank' ? 'Bank' : 'Cash'),
-              if (pay.receivedBy.isNotEmpty) _kv('Received by', pay.receivedBy),
+            color: _exNavy,
+            padding: const pw.EdgeInsets.fromLTRB(24, 20, 24, 14),
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+              if (_logo != null)
+                pw.Container(
+                  width: 40,
+                  height: 40,
+                  padding: const pw.EdgeInsets.all(3),
+                  decoration: pw.BoxDecoration(color: PdfColors.white, shape: pw.BoxShape.circle, border: pw.Border.all(color: _exGold, width: 1.5)),
+                  child: pw.ClipOval(child: pw.Image(_logo!, fit: pw.BoxFit.cover)),
+                )
+              else
+                pw.Container(
+                  width: 40,
+                  height: 40,
+                  alignment: pw.Alignment.center,
+                  decoration: pw.BoxDecoration(shape: pw.BoxShape.circle, border: pw.Border.all(color: _exGold, width: 2)),
+                  child: _t(_initials(shopName), size: 14, bold: true, argb: _aGold),
+                ),
+              pw.SizedBox(width: 10),
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  _t(shopName.toUpperCase(), size: 15, bold: true, argb: _aWhite),
+                  if (shop.phone.isNotEmpty) ...[pw.SizedBox(height: 3), _t(shop.phone, size: 8, argb: _aSub)],
+                ]),
+              ),
+              pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+                _t('PAYMENT RECEIPT', size: 10, bold: true, argb: _aGold),
+                pw.SizedBox(height: 3),
+                _t('No. ${v.plan.planNo}-${pay.id}', size: 8, argb: _aWhite),
+                pw.SizedBox(height: 2),
+                _t(DateFormat('dd MMM yyyy  ·  h:mm a').format(paidAt), size: 7.5, argb: _aSub),
+              ]),
             ]),
           ),
-          _kv('Remaining', _rs(remainingAfter), bold: true, argb: remainingAfter > 0.5 ? 0xFF2E3242 : 0xFF0F9B8E),
-          if (remainingAfter > 0.5 && next != null)
-            _kv('Next installment', '${_rs(next.remaining)}  —  ${_d(next.dueDate)}'),
-          if (remainingAfter <= 0.5) pw.Padding(padding: const pw.EdgeInsets.only(top: 6), child: _t('Plan complete. Thank you!', size: 12, bold: true, argb: 0xFF0F9B8E)),
-          if (v.status.overdue > 0.5)
-            pw.Padding(
-              padding: const pw.EdgeInsets.only(top: 6),
-              child: _t('Late amount: ${_rs(v.status.overdue)}', size: 10, bold: true, argb: 0xFFD64545),
+          pw.Container(
+            color: _exNavy2,
+            padding: const pw.EdgeInsets.symmetric(vertical: 4),
+            alignment: pw.Alignment.center,
+            child: _t('ORIGINAL  —  CUSTOMER COPY', size: 6.5, bold: true, argb: _aGoldL),
+          ),
+          pw.Container(height: 2.5, color: _exGold),
+        ]);
+
+    List<pw.Widget> body() => [
+          // Customer + saman
+          pw.Container(
+            margin: const pw.EdgeInsets.only(top: 12),
+            decoration: const pw.BoxDecoration(
+              color: _exSoft,
+              border: pw.Border(left: pw.BorderSide(color: _exGold, width: 3)),
             ),
-          if (payInfo.isNotEmpty)
-            pw.Container(
-              margin: const pw.EdgeInsets.only(top: 10),
-              padding: const pw.EdgeInsets.all(8),
-              decoration: pw.BoxDecoration(border: pw.Border.all(color: _teal, width: 0.8), borderRadius: pw.BorderRadius.circular(6)),
-              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                _t(remainingAfter > 0.5 ? 'Pay next installment to:' : 'Payment details:', size: 10, bold: true, argb: 0xFF0F9B8E),
-                for (final l in payInfo.split('\n'))
-                  if (l.trim().isNotEmpty) _t(l.trim(), size: 10),
+            padding: const pw.EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  _exField('Customer', v.customerName),
+                  if (khataNo.isNotEmpty) ...[pw.SizedBox(height: 7), _exField('Khata No.', khataNo)],
+                  if (v.customerPhone.isNotEmpty) ...[pw.SizedBox(height: 7), _exField('Phone', v.customerPhone, bold: false)],
+                ]),
+              ),
+              pw.SizedBox(width: 10),
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  _exField('Plan No.', v.plan.planNo),
+                  if (v.itemTitle.isNotEmpty) ...[pw.SizedBox(height: 7), _exField('Item', v.itemTitle)],
+                  if (itemId.isNotEmpty) ...[pw.SizedBox(height: 7), _exField('IMEI / ID', itemId, bold: false)],
+                ]),
+              ),
+            ]),
+          ),
+          // Raqam ka bara dabba
+          pw.Container(
+            margin: const pw.EdgeInsets.only(top: 10),
+            padding: const pw.EdgeInsets.fromLTRB(16, 12, 16, 12),
+            decoration: pw.BoxDecoration(color: _exNavy, borderRadius: pw.BorderRadius.circular(8)),
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  _exLabel(label, argb: _aGoldL),
+                  pw.SizedBox(height: 4),
+                  pw.Text(_rs(pay.amount), style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+                  if (pay.fine > 0) ...[pw.SizedBox(height: 3), _t('+ Late fine ${_rs(pay.fine)}', size: 8, argb: _aGoldL)],
+                ]),
+              ),
+              pw.Transform.rotate(
+                angle: 0.2,
+                child: pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: _exGold, width: 1.5), borderRadius: pw.BorderRadius.circular(4)),
+                  child: pw.Text('PAID', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: _exGold)),
+                ),
+              ),
+              pw.SizedBox(width: 14),
+              pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+                if (pay.kind != payDiscount) ...[
+                  _exLabel('Method', argb: _aGoldL),
+                  pw.SizedBox(height: 2),
+                  _t(pay.method == 'bank' ? 'Bank' : 'Cash', size: 9.5, bold: true, argb: _aWhite),
+                ],
+                if (pay.receivedBy.isNotEmpty) ...[
+                  pw.SizedBox(height: 5),
+                  _exLabel('Received by', argb: _aGoldL),
+                  pw.SizedBox(height: 2),
+                  _t(pay.receivedBy, size: 9.5, bold: true, argb: _aWhite),
+                ],
+              ]),
+            ]),
+          ),
+          // Hisaab
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 12, bottom: 4),
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              _t('ACCOUNT SUMMARY', size: 7.5, bold: true, argb: _aNavy),
+              pw.Container(width: 70, height: 1, color: _exGold, margin: const pw.EdgeInsets.only(top: 2)),
+            ]),
+          ),
+          if (total > 0) ...[
+            _exRow('Total price', _rs(total)),
+            if (v.advancePaid > 0) _exRow('Advance', _rs(v.advancePaid)),
+            _exRow('Paid to date (incl. this receipt)', _rs(paidToDate)),
+            pw.SizedBox(height: 8),
+            // Progress bar: sunehri = ada, surmai = baqi.
+            pw.ClipRRect(
+              horizontalRadius: 3,
+              verticalRadius: 3,
+              child: pw.Row(children: [
+                if ((pct * 1000).round() > 0) pw.Expanded(flex: (pct * 1000).round(), child: pw.Container(height: 6, color: _exGold)),
+                if (1000 - (pct * 1000).round() > 0)
+                  pw.Expanded(flex: 1000 - (pct * 1000).round(), child: pw.Container(height: 6, color: _exLine)),
               ]),
             ),
-          if (v.plan.planNo.isNotEmpty)
+            pw.SizedBox(height: 3),
+            pw.Row(children: [
+              pw.Expanded(child: _t('${(pct * 100).round()}% cleared', size: 7, bold: true, argb: _aGold)),
+              if (latest && linesAll > 0) _t('$linesPaid of $linesAll installments paid', size: 7, argb: _aMuted),
+            ]),
+          ],
+          pw.Container(
+            margin: const pw.EdgeInsets.only(top: 8),
+            padding: const pw.EdgeInsets.fromLTRB(12, 8, 12, 8),
+            decoration: pw.BoxDecoration(color: _exGoldL, borderRadius: pw.BorderRadius.circular(6)),
+            child: pw.Row(children: [
+              pw.Expanded(child: _t(remainingAfter > 0.5 ? 'BALANCE REMAINING' : 'PLAN COMPLETE — THANK YOU', size: 7.5, bold: true, argb: _aNavy)),
+              pw.Text(_rs(math.max(0.0, remainingAfter)), style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: _exNavy)),
+            ]),
+          ),
+          if (remainingAfter > 0.5 && next != null && latest)
             pw.Padding(
-              padding: const pw.EdgeInsets.only(top: 10),
-              child: pw.Center(
-                  child: _qrRow(v.plan.planNo, remainingAfter > 0.5 ? payQr : null,
-                      showLabel: 'Show this QR at the shop', payLabel: 'Scan to pay')),
+              padding: const pw.EdgeInsets.only(top: 6),
+              child: pw.Row(children: [
+                _t('Next installment:  ', size: 8.5, argb: _aMuted),
+                _t('${_rs(next.remaining)}  on  ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(next.dueDate))}',
+                    size: 8.5, bold: true, argb: _aGreen),
+              ]),
             ),
+          if (latest && v.status.overdue > 0.5)
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(top: 3),
+              child: _t('Late amount: ${_rs(v.status.overdue)}', size: 8.5, bold: true, argb: 0xFFD64545),
+            ),
+          // Payment tafseel + QR
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 10),
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Expanded(
+                child: payLines.isEmpty
+                    ? pw.SizedBox()
+                    : pw.Container(
+                        padding: const pw.EdgeInsets.fromLTRB(12, 8, 12, 8),
+                        decoration: pw.BoxDecoration(border: pw.Border.all(color: _exLine), borderRadius: pw.BorderRadius.circular(8)),
+                        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                          _t(remainingAfter > 0.5 ? 'PAY NEXT INSTALLMENT TO' : 'PAYMENT DETAILS', size: 7, bold: true, argb: _aNavy),
+                          pw.SizedBox(height: 4),
+                          for (var i = 0; i < payLines.length; i++)
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.only(bottom: 1.5),
+                              child: _t(payLines[i], size: i == 0 ? 9 : 8.5, bold: i == 0, argb: _aInk),
+                            ),
+                        ]),
+                      ),
+              ),
+              if (v.plan.planNo.isNotEmpty) ...[
+                pw.SizedBox(width: 12),
+                pw.Column(children: [
+                  pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: instPlanQrData(v.plan.planNo), width: 58, height: 58, drawText: false),
+                  pw.SizedBox(height: 2),
+                  _t('Show at shop', size: 6.5, argb: _aMuted),
+                ]),
+                if (payQr != null && remainingAfter > 0.5) ...[
+                  pw.SizedBox(width: 8),
+                  pw.Column(children: [
+                    pw.Container(width: 58, height: 58, child: pw.Image(payQr, fit: pw.BoxFit.contain)),
+                    pw.SizedBox(height: 2),
+                    _t('Scan to pay', size: 6.5, bold: true, argb: _aGold),
+                  ]),
+                ],
+              ],
+            ]),
+          ),
+          // Shukriya + dastakhat
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 18),
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  _t('Thank you for paying on time.', size: 9, bold: true, argb: _aNavy),
+                  pw.SizedBox(height: 3),
+                  _t('Computer-generated receipt. Keep it safe until the plan is complete.', size: 6.5, argb: _aMuted),
+                ]),
+              ),
+              pw.Column(children: [
+                pw.Container(width: 110, height: 0.6, color: PdfColor.fromInt(_aMuted)),
+                pw.SizedBox(height: 3),
+                _t('Authorised signature', size: 6.5, argb: _aMuted),
+              ]),
+            ]),
+          ),
+        ];
+
+    pw.Widget footer() => pw.Column(children: [
+          pw.Container(height: 1.5, color: _exGold),
+          pw.Container(
+            color: _exNavy,
+            padding: const pw.EdgeInsets.symmetric(vertical: 5),
+            alignment: pw.Alignment.center,
+            child: _t([shopName.toUpperCase(), if (shop.phone.isNotEmpty) shop.phone, 'Powered by Hanna Installment'].join('  ·  '),
+                size: 6.5, argb: _aGoldL),
+          ),
+        ]);
+
+    // Har hissa alag (MultiPage zaroorat par agla page le sake — lambi Urdu tafseel par crash nahi).
+    List<pw.Widget> build() => [
+          header(),
+          for (final w in body()) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 24), child: w),
+          pw.SizedBox(height: 10),
         ];
 
     final doc = _doc();
     build();
+    footer();
     await UrduPdf.flush();
     final widgets = build();
+    final foot = footer();
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a5,
-      margin: const pw.EdgeInsets.fromLTRB(26, 26, 26, 26),
+      margin: pw.EdgeInsets.zero,
       maxPages: 3,
+      footer: (_) => foot,
       build: (_) => widgets,
     ));
     final bytes = await doc.save();

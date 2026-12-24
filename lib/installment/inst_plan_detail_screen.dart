@@ -123,8 +123,16 @@ class _InstPlanDetailScreenState extends State<InstPlanDetailScreen> {
         .fold<double>(0, (a, x) => a + x.amount);
     final remaining = v.status.remaining + later;
     final next = v.status.next;
+    final lines = v.status.lines;
     return receiptText(
-      shopName: [shop.name, shop.phone].where((s) => s.isNotEmpty).join(' — '),
+      shopName: shop.name,
+      shopPhone: shop.phone,
+      receiptNo: '${v.plan.planNo}-${pay.id}',
+      // Advance + qiston ka kul (reschedule / exchange ke baad bhi sahi; plan.totalPrice purana reh sakta hai).
+      totalPrice: v.advancePaid + v.status.installmentTotal,
+      // Qiston ki ginti sirf taza (aakhri) payment ki raseed par — purani raseed par aaj ki ginti ghalat hogi.
+      installmentsPaid: later > 0 ? 0 : lines.where((l) => l.remaining <= 0.5).length,
+      installmentsTotal: later > 0 ? 0 : lines.length,
       planNo: v.plan.planNo,
       customerName: v.customerName,
       itemTitle: v.itemTitle,

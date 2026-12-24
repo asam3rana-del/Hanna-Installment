@@ -324,7 +324,8 @@ List<int> parseIdList(String raw) {
   }
 }
 
-/// Customer ko bhejne wali receipt (WhatsApp / share). Sada text, Urdu + English.
+/// Customer ko bhejne wali receipt (WhatsApp / share) — "executive" andaaz (Dec 2026, user ne chuna: Text 2).
+/// WhatsApp mein `*mota*`, `_tirchha_`. Khali cheezen (khata no., fine, pay info...) ki line nahi aati.
 String receiptText({
   required String shopName,
   required String planNo,
@@ -340,41 +341,84 @@ String receiptText({
   String kind = payInstallment,
   String payInfo = '',
   String khataNo = '',
+  String shopPhone = '',
+  String receiptNo = '',
+  double totalPrice = 0,
+  int installmentsPaid = 0,
+  int installmentsTotal = 0,
 }) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   String d(int ms) {
     final t = DateTime.fromMillisecondsSinceEpoch(ms);
-    return '${t.day.toString().padLeft(2, '0')}-${t.month.toString().padLeft(2, '0')}-${t.year}';
+    return '${t.day.toString().padLeft(2, '0')} ${months[t.month - 1]} ${t.year}';
   }
 
-  String rs(double v) => 'Rs ${v == v.roundToDouble() ? v.round() : v.toStringAsFixed(2)}';
+  String dt(int ms) {
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    return '${d(ms)}, $h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
+  }
+
+  String rs(double v) => 'Rs ${groupDigits(v)}';
+  const rule = '──────────────────';
+  final shop = shopName.trim();
+  final phone = shopPhone.trim();
   final b = StringBuffer()
-    ..writeln(shopName.trim().isEmpty ? 'Installment Receipt' : shopName.trim())
-    ..writeln('------------------------')
-    ..writeln('Plan: $planNo')
-    ..writeln('Customer: $customerName');
-  // Khata no. (customer ke register / card wala) — khali ho to line nahi.
-  if (khataNo.trim().isNotEmpty) b.writeln('Khata No: ${khataNo.trim()}');
+    ..writeln(shop.isEmpty ? '*INSTALLMENT RECEIPT*' : '*${shop.toUpperCase()}*')
+    ..writeln(receiptNo.trim().isEmpty ? 'Installment Receipt  |  Plan $planNo' : 'Installment Receipt  |  No. ${receiptNo.trim()}')
+    ..writeln(dt(paidAt))
+    ..writeln(rule)
+    ..writeln('*Received from:* $customerName')
+    ..writeln(khataNo.trim().isEmpty ? '*Plan:* $planNo' : '*Khata No:* ${khataNo.trim()}   *Plan:* $planNo');
+  if (itemTitle.trim().isNotEmpty) b.writeln('*Item:* ${itemTitle.trim()}');
   b
-    ..writeln('Item: $itemTitle')
-    ..writeln('Date: ${d(paidAt)}')
-    ..writeln(kind == payDiscount
-        ? 'Discount: ${rs(amount)}'
-        : '${kind == payAdvance ? 'Advance' : 'Installment'} received: ${rs(amount)} (${method == 'bank' ? 'Bank' : 'Cash'})');
+    ..writeln(rule)
+    ..writeln(switch (kind) {
+      payDiscount => '*DISCOUNT GIVEN:  ${rs(amount)}*',
+      payAdvance => '*ADVANCE RECEIVED:  ${rs(amount)}*',
+      _ => '*AMOUNT RECEIVED:  ${rs(amount)}*',
+    });
+  if (kind != payDiscount) b.writeln('Mode: ${method == 'bank' ? 'Bank' : 'Cash'}');
   if (fine > 0) b.writeln('Late fine: ${rs(fine)}');
-  b.writeln('Remaining: ${rs(remaining)}');
-  if (nextDue != null && remaining > 0.5) b.writeln('Next installment: ${rs(nextAmount)} on ${d(nextDue)}');
-  if (remaining <= 0.5) b.writeln('Plan complete. Thank you!');
+  b.writeln(rule);
+  if (totalPrice > 0) {
+    b
+      ..writeln('Total price    ${rs(totalPrice)}')
+      ..writeln('Paid to date   ${rs(math.max(0, totalPrice - remaining))}');
+  }
+  b.writeln('*Balance        ${rs(math.max(0, remaining))}*');
+  if (installmentsTotal > 0) b.writeln('Installments   $installmentsPaid of $installmentsTotal paid');
+  if (nextDue != null && remaining > 0.5) b.writeln('*Next:* ${rs(nextAmount)} on ${d(nextDue)}');
+  if (remaining <= 0.5) b.writeln('*Plan complete. Thank you!*');
   // Dukaandar ka apna Raast / JazzCash / bank (Settings) — khali ho to kuch nahi.
   final pay = payInfo.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
   if (pay.isNotEmpty) {
-    b.writeln('------------------------');
-    b.writeln(remaining > 0.5 ? 'Pay installments to:' : 'Payment details:');
+    b
+      ..writeln(rule)
+      ..writeln(remaining > 0.5 ? '*Pay to:*' : '*Payment details:*');
     for (final l in pay) {
       b.writeln(l);
     }
   }
   b
-    ..writeln('------------------------')
-    ..write(shopName.trim().isEmpty ? 'Thank you!' : 'Thank you — ${shopName.trim()}');
-  return b.toString();
+    ..writeln(rule)
+    ..writeln('_With gratitude for your trust._')
+    ..write([if (shop.isNotEmpty) shop, if (phone.isNotEmpty) phone].join(' · '));
+  return b.toString().trimRight();
+}
+
+/// 42500 => "42,500"; 2500.5 => "2,500.50". (PURE — intl ke baghair, test.)
+String groupDigits(double v) {
+  final neg = v < 0;
+  final a = v.abs();
+  final whole = a.truncate();
+  final frac = ((a - whole) * 100).round();
+  final s = (frac == 100 ? whole + 1 : whole).toString();
+  final out = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
+    out.write(s[i]);
+  }
+  final f = frac == 0 || frac == 100 ? '' : '.${frac.toString().padLeft(2, '0')}';
+  return '${neg ? '-' : ''}$out$f';
 }

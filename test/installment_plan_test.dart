@@ -127,7 +127,7 @@ void main() {
       nextAmount: 0,
     );
     expect(t, contains('Q-0007'));
-    expect(t, contains('Rs 4340'));
+    expect(t, contains('*AMOUNT RECEIVED:  Rs 4,340*'));
     expect(t, contains('Late fine: Rs 200'));
     expect(t, contains('Plan complete'));
     expect(t, isNot(contains('Khata No')));
@@ -144,8 +144,24 @@ void main() {
       nextDue: null,
       nextAmount: 0,
       khataNo: ' 167 ',
+      shopPhone: '03454646059',
+      receiptNo: 'Q-0008-12',
+      totalPrice: 47500,
+      installmentsPaid: 1,
+      installmentsTotal: 20,
     );
-    expect(k, contains('Customer: Adnan\nKhata No: 167\nItem: Pixel 7A'));
+    expect(k, contains('*HANNA MOBILE*'));
+    expect(k, contains('No. Q-0008-12'));
+    expect(k, contains('*Received from:* Adnan\n*Khata No:* 167   *Plan:* Q-0008\n*Item:* Pixel 7A'));
+    expect(k, contains('Total price    Rs 47,500'));
+    expect(k, contains('Paid to date   Rs 2,500'));
+    expect(k, contains('*Balance        Rs 45,000*'));
+    expect(k, contains('Installments   1 of 20 paid'));
+    expect(k, endsWith('Hanna Mobile · 03454646059'));
+    expect(groupDigits(42500), '42,500');
+    expect(groupDigits(999), '999');
+    expect(groupDigits(1234567.5), '1,234,567.50');
+    expect(groupDigits(0), '0');
     expect(parseIdList('[3, 5]'), [3, 5]);
     expect(parseIdList('bad'), isEmpty);
   });
