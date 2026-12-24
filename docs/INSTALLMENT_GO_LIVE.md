@@ -44,7 +44,7 @@ Ye file sirf Hanna Installment ki hai. `PRODUCTION_RELEASE_CHECKLIST.md` / `CLOU
 Cloud login (Email/Password) se app dobara install / naya phone / "Clear data" par bhi Device ID wahi rehti hai —
 dobara manzoori nahi. Bina Cloud login ke (anonymous) reinstall par nayi ID => maalik dobara manzoor kare.
 PC (Windows) REST se sync karta hai; Cloud login wahan bhi chalta hai (`firestore_rest.dart`).
-Firebase muft hadd 50K reads / din: 3+ device ya bari dukaan => Blaze plan + budget alert (Rs ~300 / mahina ki had).
+Firebase muft hadd 50K reads / din: 3+ device ya bari dukaan => Blaze plan + budget alert (had aap khud rakhein).
 
 ## C. Har release
 
