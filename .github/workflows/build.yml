@@ -290,6 +290,18 @@ jobs:
           name: android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
+      # Play build: app ke andar APK update band (STORE=play) — is liye REQUEST_INSTALL_PACKAGES bhi nahi (Play policy:
+      # ye ijazat sirf un apps ke liye jin ka asal kaam doosri apps install karna ho; self-update par reject).
+      # APK (direct customers) upar ban chuki, us mein ijazat wahi rehti hai.
+      - name: Play build — remove REQUEST_INSTALL_PACKAGES
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i '/android.permission.REQUEST_INSTALL_PACKAGES/d' "$M"
+          # Kisi plugin (open_filex waghaira) ke manifest se merge ho kar wapas na aaye: tools:node="remove".
+          sed -i '0,/<manifest[^>]*>/s//&\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" \/>/' "$M"
+          grep -q 'xmlns:tools' "$M" || { echo "::error::manifest mein tools namespace nahi"; exit 1; }
+          grep -n REQUEST_INSTALL_PACKAGES "$M"
+
       # Google Play sirf Android App Bundle (.aab) leta hai. Wahi signing key (upload key) se.
       - run: flutter build appbundle --release --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=STORE=play --obfuscate --split-debug-info=build/debug-info
         env:

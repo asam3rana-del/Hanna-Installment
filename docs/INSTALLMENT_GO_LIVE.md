@@ -15,7 +15,7 @@ Ye file sirf Hanna Installment ki hai. `PRODUCTION_RELEASE_CHECKLIST.md` / `CLOU
 3. **CI green:** Actions → Build (Analyze + Test, Android, Windows). Artifacts:
    - `android-apk` = direct customers (app ke andar update chalu)
    - `android-aab` = sirf Play Store (`STORE=play`: app ke andar update band, Play policy)
-   - `windows-installer` = `Hanna-Installment-Setup.exe` (zip ki jagah yahi dein)
+   - `windows-installer` = `Hanna-Installment-Setup.exe` (`windows_installer/hanna_installment.iss`; zip ki jagah yahi dein)
 4. **Parallel run:** ek asli dukaan par 2-4 hafte purana register + app. Har hafte: aaj ki wasooli, kul baqi,
    late list, cash book register se milayein. Farq mile to wajah likhein, tab tak launch nahi.
 5. **Play Store:** privacy page (`web_installment/privacy.html`) mein CNIC number, chehre / CNIC / zamin ki
@@ -33,16 +33,18 @@ Ye file sirf Hanna Installment ki hai. `PRODUCTION_RELEASE_CHECKLIST.md` / `CLOU
 | 3 | Firebase project banayein: `hanna-<dukaan>` (Spark free kaafi) | Console |
 | 4 | Firestore Database (Production mode, region asia-south1) | Console |
 | 5 | Authentication → Sign-in method → **Email/Password ON** (Anonymous bhi ON rakh sakte hain) | Console |
-| 6 | Authentication → Users → **Add user** har device ke liye: `phone1@<dukaan>.app`, `pc@<dukaan>.app` + password. User UID copy | Console |
-| 7 | Firestore → `branch_members` → document ID = User UID, field `branchId` (string) = dukaan ka code (maslan `ali-mobiles`); cashier device ho to `role` = `cashier` | Console |
+| 6 | Authentication → Users → **Add user** sirf **maalik ke phone** ke liye (maslan `owner@<dukaan>.app` + password). User UID copy | Console |
+| 7 | Firestore → `branch_members` → document ID = woh UID, fields: `branchId` (string) = dukaan ka code (maslan `ali-mobiles`), `owner` (boolean) = true. Ye ek hi dafa Console se | Console |
 | 8 | Project settings → Add app → Android (`com.hannasolutions.installment`) → google-services.json; Add app → Web (`Hanna PC`) → config | Console |
 | 9 | Service account key → GitHub secret `FIREBASE_SERVICE_ACCOUNT` → Actions → Deploy Firebase → project id, what = **all**, rules_type = roles | GitHub |
-| 10 | Har device: Settings → Cloud Sync Setup → values (phone: google-services.json paste; PC: web values) + Branch Code + **Cloud login email / password** → Save → Sync Now | Device |
+| 10 | Maalik ka phone: Settings → Cloud Sync Setup → google-services.json paste + Branch Code + Cloud login (step 6 wala email / password) → Save → Sync Now | Device |
+| 10b | Baqi phone / PC: Cloud Sync Setup (PC par Web app ki values) + wahi Branch Code + (ikhtiyari) apna Cloud login → Save → **"Maalik se ijazat maangein"**. Maalik ke phone par Home → **Staff Phones** → manzoor (cashier / manager / admin) | Device |
 | 11 | Test: phone par ek qist wasooli → PC par Sync Now → nazar aaye. Backup → Offsite backup ON | Device |
 
-Cloud login ki wajah se app dobara install / naya phone / "Clear data" par bhi Device ID wahi rehti hai —
-step 6-7 dobara nahi. Sirf naya device = naya user (ya wahi email dusre device par bhi chal sakta hai, lekin
-cashier / admin farq ke liye alag user behtar).
+Cloud login (Email/Password) se app dobara install / naya phone / "Clear data" par bhi Device ID wahi rehti hai —
+dobara manzoori nahi. Bina Cloud login ke (anonymous) reinstall par nayi ID => maalik dobara manzoor kare.
+PC (Windows) REST se sync karta hai; Cloud login wahan bhi chalta hai (`firestore_rest.dart`).
+Firebase muft hadd 50K reads / din: 3+ device ya bari dukaan => Blaze plan + budget alert (Rs ~300 / mahina ki had).
 
 ## C. Har release
 
