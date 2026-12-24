@@ -143,6 +143,18 @@ void main() {
       expect(local.matches('923007654321'), isTrue);
       expect(local.matches('03111111111'), isFalse);
     });
+
+    test('Urdu keyboard digits find phone and CNIC', () {
+      const r = InstCustomerRow(
+        id: 14,
+        name: 'Zahid',
+        phone: '0300-1234567',
+        profile: CustomerProfile(customerId: 14, cnic: '35202-1234567-1'),
+      );
+      expect(r.matches('۰۳۰۰۱۲۳۴۵۶۷'), isTrue); // Urdu ۰-۹
+      expect(r.matches('٠٣٠٠١٢٣٤'), isTrue); // Arabi ٠-٩
+      expect(r.matches('۳۵۲۰۲۱۲۳۴۵۶۷۱'), isTrue);
+    });
   });
 
   group('search helpers', () {
@@ -152,6 +164,7 @@ void main() {
       expect(phoneDigits('923001234567'), '03001234567');
       expect(phoneDigits('0300-1234567'), '03001234567');
       expect(phoneDigits('42-1234567'), '421234567');
+      expect(phoneDigits('۰۳۰۰-۱۲۳۴۵۶۷'), '03001234567');
     });
 
     test('searchText', () {

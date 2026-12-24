@@ -198,7 +198,7 @@ class PlanView {
 
   /// Customer / plan no / item / IMEI.
   bool matches(String q) {
-    final t = q.trim().toLowerCase();
+    final t = asciiDigits(q).trim().toLowerCase();
     if (t.isEmpty) return true;
     // Naam / plan no. lafz kisi bhi tarteeb mein; phone +92 / 0 dono (inst_search.dart).
     if (searchWordsMatch('$customerName ${plan.planNo}', t)) return true;

@@ -7,6 +7,22 @@
 ///  * Naam ke lafz ulti tarteeb mein ("Khan Ali" / "Ali Khan"), ya beech mein nuqta / do space.
 library;
 
+/// Urdu / Arabi hindse (`۰۳۰۰` / `٠٣٠٠`) => `0300`. Urdu keyboard se phone / CNIC likhne par pehle kuch nahi milta tha
+/// (`\D` sirf 0-9 ko hindsa maanta hai).
+String asciiDigits(String raw) {
+  final b = StringBuffer();
+  for (final r in raw.runes) {
+    if (r >= 0x06F0 && r <= 0x06F9) {
+      b.writeCharCode(0x30 + r - 0x06F0);
+    } else if (r >= 0x0660 && r <= 0x0669) {
+      b.writeCharCode(0x30 + r - 0x0660);
+    } else {
+      b.writeCharCode(r);
+    }
+  }
+  return b.toString();
+}
+
 final _zeroWidth = RegExp('[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u0640]');
 final _harakat = RegExp('[\u064B-\u065F\u0670\u06D6-\u06ED]');
 final _punct = RegExp(r'''[.,;:'"()\[\]{}/\\_+*#|!?،؛۔-]''');
@@ -14,7 +30,7 @@ final _spaces = RegExp(r'\s+');
 
 /// Chhote harf, Arabi / Urdu harfon ki ek shakal, nuqte / zero-width / harakat khatam, ek space.
 String searchText(String raw) {
-  var s = raw.toLowerCase();
+  var s = asciiDigits(raw).toLowerCase();
   s = s.replaceAll(_zeroWidth, '').replaceAll(_harakat, '');
   s = s
       .replaceAll('\u064A', '\u06CC') // ي -> ی
@@ -41,7 +57,7 @@ bool searchWordsMatch(String haystack, String query) {
 
 /// Pakistani phone ke hindse ek shakal mein: `+92 300-1234567`, `0092...`, `92300...`, `0300...` => `03001234567`.
 String phoneDigits(String raw) {
-  var d = raw.replaceAll(RegExp(r'\D'), '');
+  var d = asciiDigits(raw).replaceAll(RegExp(r'\D'), '');
   if (d.startsWith('0092')) d = '0${d.substring(4)}';
   if (d.startsWith('92') && d.length == 12) d = '0${d.substring(2)}';
   return d;

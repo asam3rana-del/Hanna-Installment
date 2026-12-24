@@ -219,7 +219,7 @@ class InstItem {
 
   /// Search: brand / model / color / koi bhi pehchan number (space / dash ke baghair bhi milta hai).
   bool matches(String query) {
-    final q = query.trim().toLowerCase();
+    final q = asciiDigits(query).trim().toLowerCase();
     if (q.isEmpty) return true;
     if (searchWordsMatch('$brand $model $color $supplier', q)) return true;
     final nq = normalizeIdValue(q);
@@ -429,7 +429,7 @@ class InstCustomerRow {
 
   /// Naam / walid / phone / CNIC (dash ke baghair bhi) / pata / khata no. / qist wale saman ka IMEI.
   bool matches(String query) {
-    final q = query.trim().toLowerCase();
+    final q = asciiDigits(query).trim().toLowerCase();
     if (q.isEmpty) return true;
     final p = profile;
     // IMEI / engine / chassis: kam se kam 4 harf / hindse jo saman ki pehchan mein hon.
@@ -445,7 +445,7 @@ class InstCustomerRow {
     if (phoneMatches(phone, q) || phoneMatches(p?.phone2 ?? '', q)) return true;
     final dq = q.replaceAll(RegExp(r'\D'), '');
     if (dq.length < 3) return false;
-    return cnicDigits(p?.cnic ?? '').contains(dq);
+    return cnicDigits(asciiDigits(p?.cnic ?? '')).contains(dq);
   }
 }
 
