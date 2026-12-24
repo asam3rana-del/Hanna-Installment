@@ -58,15 +58,10 @@ class _InstCollectionListScreenState extends State<InstCollectionListScreen> {
 
   /// Search: naam, phone, plan no., item / model (chhote-bade harf barabar; phone mein - / space maaf).
   bool _matches(PlanView v) {
-    final q = _search.text.trim().toLowerCase();
+    final q = _search.text.trim();
     if (q.isEmpty) return true;
-    final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
-    if (v.customerName.toLowerCase().contains(q) ||
-        v.plan.planNo.toLowerCase().contains(q) ||
-        v.itemTitle.toLowerCase().contains(q)) {
-      return true;
-    }
-    return digits.length >= 3 && v.customerPhone.replaceAll(RegExp(r'[^0-9]'), '').contains(digits);
+    // Wahi qaida jo Plans screen ka (PlanView.matches): naam lafz-war, phone +92 / 0, plan no., saman / IMEI.
+    return v.matches(q);
   }
 
   @override

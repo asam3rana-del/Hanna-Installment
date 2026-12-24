@@ -7,6 +7,7 @@ import 'inst_customers_screen.dart';
 import 'inst_items_screen.dart';
 import 'inst_models.dart';
 import 'inst_repository.dart';
+import 'inst_search.dart';
 import 'inst_ui.dart';
 
 /// Dashboard ka search (Step 30): customer ka naam / CNIC / phone / khata no. likhte hi neeche nateeje; tap = customer
@@ -59,6 +60,28 @@ class _InstHomeSearchState extends State<InstHomeSearch> {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => InstItemFormScreen(categories: _cats, existing: it)));
   }
 
+  /// Naam is se shuru (0) / naam mein (1) / baqi (2); har darje mein A-Z (listCustomers ki tarteeb).
+  static List<InstCustomerRow> _ranked(List<InstCustomerRow> all, String q) {
+    final nq = searchText(q);
+    int rank(InstCustomerRow c) {
+      final n = searchText(c.name);
+      if (nq.isNotEmpty && n.startsWith(nq)) return 0;
+      if (nq.isNotEmpty && n.contains(nq)) return 1;
+      return 2;
+    }
+
+    final hits = [for (final c in all) if (c.matches(q)) c];
+    // Dart ka sort stable nahi: barabar darje mein asal (A-Z) index se tarteeb pakki.
+    final order = [for (var i = 0; i < hits.length; i++) (i: i, r: rank(hits[i]))];
+    order.sort((a, b) => a.r != b.r ? a.r.compareTo(b.r) : a.i.compareTo(b.i));
+    return [for (final o in order) hits[o.i]];
+  }
+
+  Future<void> _openAll(String q) async {
+    FocusScope.of(context).unfocus();
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => InstCustomersScreen(initialQuery: q)));
+  }
+
   Future<void> _open(InstCustomerRow c) async {
     FocusScope.of(context).unfocus();
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => InstCustomerDetailScreen(customerId: c.id)));
@@ -70,7 +93,10 @@ class _InstHomeSearchState extends State<InstHomeSearch> {
     final p = ThemeManager.palette;
     final q = _q.text.trim();
     final all = _all;
-    final hits = q.length < 2 || all == null ? const <InstCustomerRow>[] : all.where((c) => c.matches(q)).take(8).toList();
+    // Sab milne wale customers, behtar pehle: naam is se shuru / naam mein / baqi (phone, CNIC, IMEI...).
+    // Pehle sirf pehle 8 (A-Z) dikhte the, baqi chup chaap gum — "customer search mein nahi aata" isi se bhi.
+    final allHits = q.length < 2 || all == null ? const <InstCustomerRow>[] : _ranked(all, q);
+    final hits = allHits.take(8).toList();
     // Saman: stock wale pehle; kitne pieces stock mein (rate check).
     final itemHits = q.length < 2 || all == null
         ? const <InstItem>[]
@@ -107,6 +133,41 @@ class _InstHomeSearchState extends State<InstHomeSearch> {
                       child: Text(Loc.t('Nothing found.', 'کچھ نہیں ملا۔'), style: TextStyle(color: p.textMuted)),
                     )
                   : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      if (hits.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                          child: Text(Loc.t('CUSTOMERS', 'کسٹمرز'), style: TextStyle(color: p.navy, fontWeight: FontWeight.bold, fontSize: 12)),
+                        ),
+                      for (final c in hits)
+                        ListTile(
+                          dense: true,
+                          onTap: () => _open(c),
+                          leading: Icon(
+                            (c.profile?.isBlocked ?? false) ? Icons.block : Icons.person_outline,
+                            color: (c.profile?.isBlocked ?? false) ? p.red : p.navy,
+                          ),
+                          title: Text(c.name, style: TextStyle(color: p.textDark, fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                            [
+                              if (c.phone.isNotEmpty) c.phone,
+                              if ((c.profile?.cnic ?? '').isNotEmpty) c.profile!.cnic,
+                              if ((c.profile?.khataNo ?? '').isNotEmpty) '${Loc.t('Khata', 'کھاتہ')} ${c.profile!.khataNo}',
+                            ].join('  •  '),
+                            style: TextStyle(color: p.textMuted, fontSize: 12),
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                        ),
+                      if (allHits.length > hits.length)
+                        ListTile(
+                          dense: true,
+                          onTap: () => _openAll(q),
+                          leading: Icon(Icons.groups_outlined, color: p.teal),
+                          title: Text(
+                              Loc.t('See all ${allHits.length} customers', 'سب ${allHits.length} کسٹمر دیکھیں'),
+                              style: TextStyle(color: p.teal, fontWeight: FontWeight.bold)),
+                          trailing: Icon(Icons.chevron_right, color: p.teal),
+                        ),
+                      if (hits.isNotEmpty && itemHits.isNotEmpty) const Divider(height: 1),
                       if (itemHits.isNotEmpty) ...[
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
@@ -132,32 +193,7 @@ class _InstHomeSearchState extends State<InstHomeSearch> {
                                 ? Text(instRs(it.cashPrice), style: TextStyle(color: p.textDark, fontWeight: FontWeight.bold))
                                 : null,
                           ),
-                        if (hits.isNotEmpty) const Divider(height: 1),
                       ],
-                      if (hits.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-                          child: Text(Loc.t('CUSTOMERS', 'کسٹمرز'), style: TextStyle(color: p.navy, fontWeight: FontWeight.bold, fontSize: 12)),
-                        ),
-                      for (final c in hits)
-                        ListTile(
-                          dense: true,
-                          onTap: () => _open(c),
-                          leading: Icon(
-                            (c.profile?.isBlocked ?? false) ? Icons.block : Icons.person_outline,
-                            color: (c.profile?.isBlocked ?? false) ? p.red : p.navy,
-                          ),
-                          title: Text(c.name, style: TextStyle(color: p.textDark, fontWeight: FontWeight.bold)),
-                          subtitle: Text(
-                            [
-                              if (c.phone.isNotEmpty) c.phone,
-                              if ((c.profile?.cnic ?? '').isNotEmpty) c.profile!.cnic,
-                              if ((c.profile?.khataNo ?? '').isNotEmpty) '${Loc.t('Khata', 'کھاتہ')} ${c.profile!.khataNo}',
-                            ].join('  •  '),
-                            style: TextStyle(color: p.textMuted, fontSize: 12),
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                        ),
                     ]),
         ),
       const SizedBox(height: 14),

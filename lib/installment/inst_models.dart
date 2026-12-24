@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'inst_search.dart';
 
 /// Hanna Installment — qist wale karobar ke models (Step 2: customer profile, guarantor, category, item).
 ///
@@ -220,8 +221,7 @@ class InstItem {
   bool matches(String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    final hay = '$brand $model $color $supplier'.toLowerCase();
-    if (q.split(RegExp(r'\s+')).every(hay.contains)) return true;
+    if (searchWordsMatch('$brand $model $color $supplier', q)) return true;
     final nq = normalizeIdValue(q);
     if (nq.isEmpty) return false;
     return idValues.values.any((v) => normalizeIdValue(v).contains(nq));
@@ -437,15 +437,15 @@ class InstCustomerRow {
     if (qk.length >= 4 && itemKeys.isNotEmpty && itemKeys.toLowerCase().replaceAll(RegExp(r'[\s-]'), '').contains(qk)) {
       return true;
     }
-    final hay = '$name ${p?.fatherName ?? ''} ${p?.address ?? ''} ${p?.khataNo ?? ''}'.toLowerCase();
-    if (q.split(RegExp(r'\s+')).every(hay.contains)) return true;
+    // Naam / walid / pata / khata no.: lafz kisi bhi tarteeb mein, Urdu harfon ki shakal barabar (inst_search.dart).
+    if (searchWordsMatch('$name ${p?.fatherName ?? ''} ${p?.address ?? ''} ${p?.khataNo ?? ''}', q)) return true;
     final k = (p?.khataNo ?? '').trim().toLowerCase();
     if (k.isNotEmpty && k == q) return true;
+    // Phone (+92 / 0 dono) aur CNIC (dash ke baghair bhi).
+    if (phoneMatches(phone, q) || phoneMatches(p?.phone2 ?? '', q)) return true;
     final dq = q.replaceAll(RegExp(r'\D'), '');
     if (dq.length < 3) return false;
-    final digits = '${phone.replaceAll(RegExp(r'\D'), '')} '
-        '${(p?.phone2 ?? '').replaceAll(RegExp(r'\D'), '')} ${cnicDigits(p?.cnic ?? '')}';
-    return digits.contains(dq);
+    return cnicDigits(p?.cnic ?? '').contains(dq);
   }
 }
 

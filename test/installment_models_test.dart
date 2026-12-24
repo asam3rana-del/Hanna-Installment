@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hanna_installment/installment/inst_models.dart';
+import 'package:hanna_installment/installment/inst_search.dart';
 
 void main() {
   group('CNIC', () {
@@ -118,5 +119,45 @@ void main() {
       expect(row.matches('k-45'), isTrue);
       expect(row.matches('999999999'), isFalse);
     });
-});
+
+    // Dec 2026: customer ki qisten jama thin magar search mein nahi aata tha.
+    test('Urdu letters from another keyboard, word order, punctuation', () {
+      const urdu = InstCustomerRow(id: 9, name: 'علی رضا', phone: '');
+      expect(urdu.matches('علي'), isTrue); // Arabi ي (doosra keyboard) == Urdu ی
+      expect(urdu.matches('رضا علی'), isTrue); // ulti tarteeb
+      expect(urdu.matches('عل\u200cی'), isTrue); // zero-width harf beech mein
+      const k = InstCustomerRow(id: 10, name: 'شکیل', phone: '');
+      expect(k.matches('شكيل'), isTrue); // Arabi ك + ي
+      const dot = InstCustomerRow(id: 11, name: 'M. Usman  Khan', phone: '');
+      expect(dot.matches('usman khan'), isTrue);
+      expect(dot.matches('khan m'), isTrue);
+    });
+
+    test('phone saved as +92 found by 0300, and the other way round', () {
+      const intl = InstCustomerRow(id: 12, name: 'Ahmad', phone: '+92 300 7654321');
+      expect(intl.matches('03007654321'), isTrue);
+      expect(intl.matches('0300-7654321'), isTrue);
+      expect(intl.matches('3007654321'), isTrue);
+      const local = InstCustomerRow(id: 13, name: 'Hamza', phone: '03007654321');
+      expect(local.matches('+923007654321'), isTrue);
+      expect(local.matches('923007654321'), isTrue);
+      expect(local.matches('03111111111'), isFalse);
+    });
+  });
+
+  group('search helpers', () {
+    test('phoneDigits', () {
+      expect(phoneDigits('+92 300-1234567'), '03001234567');
+      expect(phoneDigits('0092 300 1234567'), '03001234567');
+      expect(phoneDigits('923001234567'), '03001234567');
+      expect(phoneDigits('0300-1234567'), '03001234567');
+      expect(phoneDigits('42-1234567'), '421234567');
+    });
+
+    test('searchText', () {
+      expect(searchText('  Ali   Raza. '), 'ali raza');
+      expect(searchText('كيا'), searchText('کیا'));
+      expect(searchText('مُحَمَّد'), 'محمد');
+    });
+  });
 }

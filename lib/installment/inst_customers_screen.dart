@@ -32,7 +32,10 @@ import 'kyc_photo_store.dart';
 class InstCustomersScreen extends StatefulWidget {
   /// Home ki "ضامن نہیں" warning se: sirf woh customers jin ki profile hai magar guarantor nahi.
   final bool onlyWithoutGuarantor;
-  const InstCustomersScreen({super.key, this.onlyWithoutGuarantor = false});
+
+  /// Home search ka "Sab dekhein": wahi talash pehle se likhi hui.
+  final String initialQuery;
+  const InstCustomersScreen({super.key, this.onlyWithoutGuarantor = false, this.initialQuery = ''});
 
   @override
   State<InstCustomersScreen> createState() => _InstCustomersScreenState();
@@ -41,8 +44,15 @@ class InstCustomersScreen extends StatefulWidget {
 class _InstCustomersScreenState extends State<InstCustomersScreen> {
   List<InstCustomerRow> _all = const [];
   bool _loaded = false;
-  String _q = '';
+  late String _q = widget.initialQuery;
+  late final _qCtrl = TextEditingController(text: widget.initialQuery);
   late bool _noGuarantor = widget.onlyWithoutGuarantor;
+
+  @override
+  void dispose() {
+    _qCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -97,6 +107,7 @@ class _InstCustomersScreenState extends State<InstCustomersScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
           child: TextField(
+            controller: _qCtrl,
             onChanged: (v) => setState(() => _q = v),
             decoration: instDeco(p, Loc.t('Search name, phone, CNIC, khata no., IMEI', 'نام، فون، شناختی کارڈ، کھاتہ نمبر، IMEI سے تلاش'),
                 suffix: const Icon(Icons.search)),

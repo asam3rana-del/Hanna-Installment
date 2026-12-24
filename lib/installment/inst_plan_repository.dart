@@ -15,6 +15,7 @@ import 'inst_plan_math.dart';
 import 'inst_reports.dart';
 import 'inst_repository.dart';
 import 'inst_sync.dart';
+import 'inst_search.dart';
 
 /// Qist plan: banana, qist lena, payment wapas, plan delete / saman wapas lena.
 ///
@@ -199,7 +200,10 @@ class PlanView {
   bool matches(String q) {
     final t = q.trim().toLowerCase();
     if (t.isEmpty) return true;
-    if ('$customerName ${plan.planNo} $customerPhone'.toLowerCase().contains(t)) return true;
+    // Naam / plan no. lafz kisi bhi tarteeb mein; phone +92 / 0 dono (inst_search.dart).
+    if (searchWordsMatch('$customerName ${plan.planNo}', t)) return true;
+    if (plan.planNo.toLowerCase().contains(t)) return true;
+    if (phoneMatches(customerPhone, t)) return true;
     return item?.matches(t) ?? false;
   }
 }
