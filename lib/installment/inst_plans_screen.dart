@@ -129,18 +129,29 @@ class PlanTile extends StatelessWidget {
               child: Text(badge, style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.bold)),
             ),
           ]),
+          // Band / wapas plan: "Remaining" nahi (dhoka deta tha — saman wapas aa chuka); sirf halat.
+          if (!v.plan.isActive) ...[
+            const SizedBox(height: 8),
+            Text(
+              v.plan.status == planCompleted
+                  ? '${Loc.t('Fully paid', 'پورا ادا')} · ${instRs(st.paid + v.advancePaid)}'
+                  : Loc.t('Closed · not in balance', 'بند · باقی میں شامل نہیں'),
+              style: TextStyle(color: p.textMuted, fontSize: 12),
+            ),
+          ] else ...[
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(value: progress, minHeight: 6, backgroundColor: p.fieldFill, color: p.teal),
+            child: LinearProgressIndicator(value: progress, minHeight: 6, backgroundColor: p.border, color: p.teal),
           ),
           const SizedBox(height: 6),
           Row(children: [
             Text('${Loc.t('Paid', 'ادا')} ${instRs(st.paid)}', style: TextStyle(color: p.textMuted, fontSize: 12)),
             const Spacer(),
             Text('${Loc.t('Remaining', 'باقی')} ${instRs(st.remaining)}',
-                style: TextStyle(color: st.overdue > 0.5 ? p.red : p.textDark, fontSize: 12.5, fontWeight: FontWeight.bold)),
+                style: TextStyle(color: st.overdue > 0.5 ? p.red : p.navyInk, fontSize: 12.5, fontWeight: FontWeight.bold)),
           ]),
+          ],
         ]),
       ),
     );

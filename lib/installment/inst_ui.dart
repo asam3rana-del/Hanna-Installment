@@ -35,14 +35,14 @@ String instErr(Object e) {
 BoxDecoration instCard(AppPalette p, [double r = 16]) => BoxDecoration(
       color: p.cardWhite,
       borderRadius: BorderRadius.circular(r),
-      border: Border.all(color: p.border, width: 0.8),
-      boxShadow: [BoxShadow(color: p.navy.withOpacity(0.07), blurRadius: 14, offset: const Offset(0, 4))],
+      border: Border.all(color: p.border, width: 0.6),
+      boxShadow: [BoxShadow(color: p.navy.withOpacity(0.06), blurRadius: 10, offset: const Offset(0, 2))],
     );
 
-/// Executive header ki surat: gehra jamuni gradient + neeche patli sunehri line (app icon jaisa).
+/// Executive header (Dec 2026): saada gehra navy + neeche sunehri patti (raseed jaisa).
 BoxDecoration instHeaderDeco(AppPalette p) => BoxDecoration(
-      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [p.navyLight, p.navy]),
-      border: Border(bottom: BorderSide(color: p.gold.withOpacity(0.85), width: 1.6)),
+      color: p.navy,
+      border: Border(bottom: BorderSide(color: p.gold, width: 3)),
     );
 
 /// Icon ka sunehra badge (dashboard tiles, menu rows): jamuni gol-kona dabba, sunehra icon.
@@ -66,7 +66,7 @@ InputDecoration instDeco(AppPalette p, String label, {String? hint, Widget? suff
       suffixIcon: suffix,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.border)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.teal)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.gold, width: 1.6)),
     );
 
 Widget instHeader(BuildContext context, AppPalette p, String title, String subtitle,
@@ -97,7 +97,7 @@ Widget instHeader(BuildContext context, AppPalette p, String title, String subti
 
 Widget instSectionTitle(AppPalette p, String text) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Text(text, style: TextStyle(color: p.textMuted, fontWeight: FontWeight.bold, fontSize: 12.5, letterSpacing: 0.3)),
+      child: Text(text, style: TextStyle(color: p.navyInk, fontWeight: FontWeight.w800, fontSize: 12, letterSpacing: 0.6)),
     );
 
 /// Label: value ki ek line (detail cards ke liye). Khali value => kuch nahi.
@@ -107,7 +107,9 @@ Widget instInfoLine(AppPalette p, String label, String value) {
     padding: const EdgeInsets.symmetric(vertical: 4),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SizedBox(width: 120, child: Text(label, style: TextStyle(color: p.textMuted, fontSize: 13))),
-      Expanded(child: SelectableText(value, style: TextStyle(color: p.textDark, fontSize: 14, fontWeight: FontWeight.w600))),
+      Expanded(
+          child: SelectableText(value,
+              textAlign: TextAlign.end, style: TextStyle(color: p.textDark, fontSize: 14, fontWeight: FontWeight.w600))),
     ]),
   );
 }
@@ -134,9 +136,12 @@ Widget instPrimaryButton(AppPalette p, String label, VoidCallback? onPressed, {I
       width: double.infinity,
       height: 52,
       child: ElevatedButton.icon(
+        // Executive: asal kaam (Save / Receive / Create) ka button sunehra, likhai navy.
         style: ElevatedButton.styleFrom(
-          backgroundColor: p.teal,
-          foregroundColor: Colors.white,
+          backgroundColor: p.gold,
+          foregroundColor: const Color(0xFF0D1B4B),
+          disabledBackgroundColor: p.border,
+          elevation: 0,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
         onPressed: onPressed,

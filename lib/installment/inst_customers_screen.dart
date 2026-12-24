@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/party.dart';
@@ -21,7 +22,7 @@ import 'inst_models.dart';
 import 'inst_pdf.dart';
 import 'inst_photo_widgets.dart';
 import 'inst_plans_screen.dart';
-import 'inst_plan_math.dart' show planActive, planCompleted, planRepossessed, payAdvance, payDiscount;
+import 'inst_plan_math.dart' show planActive, planCompleted, planRepossessed, payAdvance, payDiscount, ScheduleLine;
 import 'inst_plan_repository.dart';
 import 'inst_repository.dart';
 import 'inst_ui.dart';
@@ -551,39 +552,108 @@ class _InstCustomerDetailScreenState extends State<InstCustomerDetailScreen> {
     }
   }
 
-  /// Customer ki poori history (Step 30): kitne plan (chalte / mukammal / wapas), kul kharida, kul diya, baqi, late.
-  /// Ek bande ke kai plan isi screen par neeche ek saath.
-  Widget _historyCard(AppPalette p) {
+  /// Executive (Dec 2026): sab se upar EK raqam — "Balance to collect" — sirf CHALTE plans ki. Pehle kul kharida /
+  /// kul diya / baqi ek line mein the; wapas liya saman aur naqd kharidari bhi shamil thi, jor nahi banta tha (mix-up).
+  Widget _balanceCard(AppPalette p) {
     final active = _plans.where((v) => v.plan.status == planActive).toList();
-    final done = _plans.where((v) => v.plan.status == planCompleted).length;
-    final back = _plans.where((v) => v.plan.status == planRepossessed).length;
-    final bought = _plans.fold<double>(0, (a, v) => a + v.plan.totalPrice);
-    final paid = _plans.fold<double>(0, (a, v) => a + v.advancePaid + v.status.paid);
+    final total = active.fold<double>(0, (a, v) => a + v.advancePaid + v.status.installmentTotal);
+    final paid = active.fold<double>(0, (a, v) => a + v.advancePaid + v.status.paid);
     final left = active.fold<double>(0, (a, v) => a + v.status.remaining);
-    final late = active.where((v) => v.status.overdue > 0.5).length;
-    Widget cell(String label, String value, Color c) => Expanded(
-          child: Column(children: [
-            Text(value, style: TextStyle(color: c, fontWeight: FontWeight.bold, fontSize: 16)),
-            Text(label, textAlign: TextAlign.center, style: TextStyle(color: p.textMuted, fontSize: 11)),
-          ]),
+    final late = active.fold<double>(0, (a, v) => a + v.status.overdue);
+    final lateDays = active.fold<int>(0, (a, v) => v.status.daysLate > a ? v.status.daysLate : a);
+    final pct = total <= 0 ? 0.0 : (paid / total).clamp(0.0, 1.0);
+    ScheduleLine? next;
+    for (final v in active) {
+      final n = v.status.next;
+      if (n != null && (next == null || n.dueDate < next.dueDate)) next = n;
+    }
+    Widget tile(String label, String value, String sub, Color bg, Color fg) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              Text(value, style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w800)),
+              Text(sub, style: TextStyle(color: fg, fontSize: 11.5)),
+            ]),
+          ),
         );
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
       decoration: instCard(p),
-      child: Column(children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(Loc.t('BALANCE TO COLLECT', 'وصول کرنا ہے'),
+            style: TextStyle(color: p.textMuted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+        const SizedBox(height: 2),
+        Text(instRs(left), style: TextStyle(color: p.navyInk, fontSize: 30, fontWeight: FontWeight.w800)),
+        if (total > 0) ...[
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(value: pct, minHeight: 8, backgroundColor: p.border, color: p.gold),
+          ),
+          const SizedBox(height: 6),
+          Row(children: [
+            Text(Loc.t('${(pct * 100).round()}% paid', '${(pct * 100).round()}% ادا'),
+                style: TextStyle(color: p.flatAmberFg, fontSize: 12, fontWeight: FontWeight.w700)),
+            const Spacer(),
+            Text('${instRs(paid)} ${Loc.t('of', 'میں سے')} ${instRs(total)}', style: TextStyle(color: p.textMuted, fontSize: 12)),
+          ]),
+        ],
+        const SizedBox(height: 12),
         Row(children: [
-          cell(Loc.t('Running', 'جاری'), '${active.length}', p.navy),
-          cell(Loc.t('Completed', 'مکمل'), '$done', p.teal),
-          cell(Loc.t('Taken back', 'واپس لیا'), '$back', back > 0 ? p.red : p.textMuted),
-          cell(Loc.t('Late now', 'ابھی لیٹ'), '$late', late > 0 ? p.red : p.textMuted),
+          tile(
+            Loc.t('Next installment', 'اگلی قسط'),
+            next == null ? '—' : instRs(next.remaining),
+            next == null ? Loc.t('Nothing due', 'کچھ باقی نہیں') : DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(next.dueDate)),
+            p.flatTealBg,
+            p.flatTealFg,
+          ),
+          const SizedBox(width: 10),
+          tile(
+            Loc.t('Late now', 'ابھی لیٹ'),
+            instRs(late),
+            late > 0.5 ? Loc.t('$lateDays days late', '$lateDays دن لیٹ') : Loc.t('Nothing overdue', 'کوئی لیٹ نہیں'),
+            late > 0.5 ? p.flatCoralBg : p.fieldFill,
+            late > 0.5 ? p.flatCoralFg : p.textMuted,
+          ),
         ]),
-        const Divider(),
-        Row(children: [
-          cell(Loc.t('Total bought', 'کل خریدا'), instRs(bought), p.textDark),
-          cell(Loc.t('Total paid', 'کل ادا'), instRs(paid), p.teal),
-          cell(Loc.t('Remaining', 'باقی'), instRs(left), left > 0.5 ? p.amber : p.teal),
-        ]),
+        const SizedBox(height: 10),
+        Text(
+          Loc.t('Only running plans. Returned items and cash purchases are not in this balance.',
+              'صرف جاری پلان۔ واپس لیا سامان اور نقد خریداری اس میں شامل نہیں۔'),
+          style: TextStyle(color: p.textMuted, fontSize: 11.5, height: 1.35),
+        ),
+      ]),
+    );
+  }
+
+  /// Plan ginti: jari / mukammal / wapas / late — ek patli patti.
+  Widget _countsStrip(AppPalette p) {
+    final active = _plans.where((v) => v.plan.status == planActive).toList();
+    final done = _plans.where((v) => v.plan.status == planCompleted).length;
+    final back = _plans.where((v) => v.plan.status == planRepossessed).length;
+    final late = active.where((v) => v.status.overdue > 0.5).length;
+    Widget cell(String label, int n, Color c, {bool first = false}) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(border: first ? null : Border(left: BorderSide(color: p.border))),
+            child: Column(children: [
+              Text('$n', style: TextStyle(color: c, fontWeight: FontWeight.w800, fontSize: 18)),
+              Text(label, textAlign: TextAlign.center, style: TextStyle(color: p.textMuted, fontSize: 11)),
+            ]),
+          ),
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: instCard(p),
+      child: Row(children: [
+        cell(Loc.t('Running', 'جاری'), active.length, p.navyInk, first: true),
+        cell(Loc.t('Completed', 'مکمل'), done, p.teal),
+        cell(Loc.t('Returned', 'واپس'), back, p.textMuted),
+        cell(Loc.t('Late', 'لیٹ'), late, late > 0 ? p.red : p.textMuted),
       ]),
     );
   }
@@ -643,18 +713,23 @@ class _InstCustomerDetailScreenState extends State<InstCustomerDetailScreen> {
           c?.name ?? Loc.t('Customer', 'کسٹمر'),
           _p == null || _p!.fatherName.isEmpty ? '' : '${Loc.t('s/o', 'ولد')} ${_p!.fatherName}',
           actions: [
-            if (c != null && Session.isAdminOrManager)
-              IconButton(
-                  tooltip: Loc.t('Blacklist', 'بلیک لسٹ'),
-                  icon: Icon((_p?.isBlocked ?? false) ? Icons.lock_open : Icons.block, color: Colors.white),
-                  onPressed: _toggleBlock),
             if (c != null)
               IconButton(tooltip: Loc.t('Edit', 'تبدیلی'), icon: const Icon(Icons.edit_outlined, color: Colors.white), onPressed: _edit),
+            // Blacklist / Delete ⋮ menu mein — ghalti se delete dabne ka khatra kam.
             if (c != null && Session.isAdminOrManager)
-              IconButton(
-                  tooltip: Loc.t('Delete customer', 'کسٹمر ہٹائیں'),
-                  icon: const Icon(Icons.delete_outline, color: Colors.white),
-                  onPressed: _deleteCustomer),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, color: Colors.white),
+                onSelected: (v) => v == 'block' ? _toggleBlock() : _deleteCustomer(),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Text((_p?.isBlocked ?? false)
+                        ? Loc.t('Remove from blacklist', 'بلیک لسٹ سے ہٹائیں')
+                        : Loc.t('Blacklist', 'بلیک لسٹ')),
+                  ),
+                  PopupMenuItem(value: 'delete', child: Text(Loc.t('Delete customer', 'کسٹمر ہٹائیں'))),
+                ],
+              ),
           ],
         ),
         Expanded(
@@ -681,43 +756,19 @@ class _InstCustomerDetailScreenState extends State<InstCustomerDetailScreen> {
                       ...deskSplit(context, [
                       _profileCard(p, c),
                       const SizedBox(height: 12),
-                      if (c.phone.isNotEmpty)
-                        Row(children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              icon: const Icon(Icons.call_outlined),
-                              label: Text(Loc.t('Call', 'کال')),
-                              onPressed: () => _call(c.phone),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF128C7E)),
-                              icon: const Icon(Icons.chat_outlined),
-                              label: const Text('WhatsApp'),
-                              onPressed: () => sendOnWhatsApp(context, phone: c.phone, text: ''),
-                            ),
-                          ),
-                        ]),
+                      if (_plans.isNotEmpty) _balanceCard(p),
                       ], [
                       // Purana baqi (ho to): kitna, wasool, baqi + "Receive".
                       InstOpeningCard(customerId: widget.customerId),
-                      instSectionTitle(p, Loc.t('INSTALLMENT PLANS', 'قسط پلان')),
-                      if (_plans.isNotEmpty) _historyCard(p),
-                      // Poora khata: is customer ki har wasooli (sab plans) tareekh-war — kab kitna diya.
-                      if (_plans.isNotEmpty)
+                      if (_plans.isNotEmpty) _countsStrip(p),
+                      instSectionTitle(p, Loc.t('RUNNING PLANS', 'جاری پلان')),
+                      // Poora khata ab upar navy card mein "Khata" button se.
+                      if (!_plans.any((v) => v.plan.isActive))
                         Padding(
                           padding: const EdgeInsets.only(bottom: 10),
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                            icon: const Icon(Icons.receipt_long_outlined),
-                            label: Text(Loc.t('Full khata — all payments with dates', 'پورا کھاتہ — ہر ادائیگی تاریخ کے ساتھ')),
-                            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                                builder: (_) => InstCustomerLedgerScreen(customerName: c.name, khataNo: _p?.khataNo ?? '', plans: _plans))),
-                          ),
+                          child: Text(Loc.t('No running plan.', 'کوئی جاری پلان نہیں۔'), style: TextStyle(color: p.textMuted)),
                         ),
-                      for (final v in _plans)
+                      for (final v in _plans.where((v) => v.plan.isActive))
                         PlanTile(
                           view: v,
                           showCustomer: false,
@@ -726,16 +777,36 @@ class _InstCustomerDetailScreenState extends State<InstCustomerDetailScreen> {
                             await _reload();
                           },
                         ),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: p.teal, minimumSize: const Size.fromHeight(46)),
-                        icon: const Icon(Icons.add_card),
-                        label: Text(Loc.t('New installment for this customer', 'اس کسٹمر کی نئی قسط')),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          backgroundColor: p.flatAmberBg,
+                          foregroundColor: p.flatAmberFg,
+                          side: BorderSide(color: p.gold, width: 1.4),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: const Icon(Icons.add),
+                        label: Text('${Loc.t('New installment for', 'نئی قسط:')} ${c.name}',
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
                         onPressed: () async {
                           await Navigator.of(context)
                               .push(MaterialPageRoute(builder: (_) => NewInstallmentScreen(customerId: widget.customerId)));
                           await _reload();
                         },
                       ),
+                      // Band / wapas plan alag — chalte plans aur baqi raqam se mix na hon.
+                      if (_plans.any((v) => !v.plan.isActive)) ...[
+                        instSectionTitle(p, Loc.t('CLOSED & RETURNED', 'مکمل اور واپس')),
+                        for (final v in _plans.where((v) => !v.plan.isActive))
+                          PlanTile(
+                            view: v,
+                            showCustomer: false,
+                            onTap: () async {
+                              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => InstPlanDetailScreen(planId: v.plan.id)));
+                              await _reload();
+                            },
+                          ),
+                      ],
                       if (_cashBuys.isNotEmpty) ...[
                         instSectionTitle(p, Loc.t('CASH PURCHASES', 'نقد خریداری')),
                         for (final v in _cashBuys)
@@ -756,6 +827,8 @@ class _InstCustomerDetailScreenState extends State<InstCustomerDetailScreen> {
                           ),
                       ],
                       ], leftTail: [
+                      instSectionTitle(p, Loc.t('PERSONAL DETAILS', 'ذاتی تفصیل')),
+                      _detailsCard(p, c),
                       instSectionTitle(p, Loc.t('DOCUMENTS', 'کاغذات')),
                       KycPhotoRow(owner: 'c', id: c.id!, kinds: const [
                         KycPhotoStore.cnicFront,
@@ -790,43 +863,107 @@ class _InstCustomerDetailScreenState extends State<InstCustomerDetailScreen> {
     );
   }
 
+  /// Executive (Dec 2026): navy card — tasveer, naam, walid, khata no. (sunehra) + halat, Call / WhatsApp.
   Widget _profileCard(AppPalette p, Customer c) {
     final pr = _p;
+    final active = _plans.where((v) => v.plan.status == planActive).toList();
+    final lateDays = active.fold<int>(0, (a, v) => v.status.overdue > 0.5 && v.status.daysLate > a ? v.status.daysLate : a);
+    final blocked = pr?.isBlocked ?? false;
+    final (statusText, statusColor) = blocked
+        ? (Loc.t('Blacklisted', 'بلیک لسٹ'), const Color(0xFFFFC9C2))
+        : lateDays > 0
+            ? (Loc.t('$lateDays days late', '$lateDays دن لیٹ'), const Color(0xFFFFC9C2))
+            : active.isNotEmpty
+                ? (Loc.t('On time', 'وقت پر'), const Color(0xFFBFF0DD))
+                : ('', Colors.white);
+    Widget chip(String t, Color bg, Color fg) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+          child: Text(t, style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 12)),
+        );
+    Widget action(IconData icon, String label, VoidCallback onTap) => Expanded(
+          child: Material(
+            color: Colors.white.withOpacity(0.10),
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onTap,
+              child: SizedBox(
+                height: 46,
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icon, color: Colors.white, size: 18),
+                  const SizedBox(width: 6),
+                  Flexible(
+                      child: Text(label,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13))),
+                ]),
+              ),
+            ),
+          ),
+        );
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: instCard(p, 18),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      decoration: BoxDecoration(
+        color: p.navy,
+        borderRadius: BorderRadius.circular(18),
+        border: Border(bottom: BorderSide(color: p.gold, width: 3)),
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          PartyAvatar(
-            isCustomer: true,
-            partyId: c.id,
-            name: c.name,
-            radius: 30,
-            onTap: () => showPartyPhotoSheet(context, isCustomer: true, partyId: c.id!),
+          Container(
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.gold, width: 2)),
+            child: PartyAvatar(
+              isCustomer: true,
+              partyId: c.id,
+              name: c.name,
+              radius: 32,
+              onTap: () => showPartyPhotoSheet(context, isCustomer: true, partyId: c.id!),
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.name, style: TextStyle(color: p.textDark, fontWeight: FontWeight.bold, fontSize: 18)),
-              if (pr != null && pr.khataNo.trim().isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.only(top: 2, bottom: 2),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(color: p.teal.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
-                  child: Text('${Loc.t('Khata no.', 'کھاتہ نمبر')} ${pr.khataNo.trim()}',
-                      style: TextStyle(color: p.teal, fontWeight: FontWeight.bold, fontSize: 13)),
-                ),
-              if (pr != null && pr.cnic.isNotEmpty)
-                Text(pr.cnic, style: TextStyle(color: p.textMuted, fontSize: 13, letterSpacing: 0.5)),
-              Text(Loc.t('Tap photo to change', 'تصویر بدلنے کے لیے دبائیں'), style: TextStyle(color: p.textMuted, fontSize: 10.5)),
+              Text(c.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 21)),
+              if (pr != null && pr.fatherName.isNotEmpty)
+                Text('${Loc.t('s/o', 'ولد')} ${pr.fatherName}', style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 13)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                if (pr != null && pr.khataNo.trim().isNotEmpty)
+                  chip('${Loc.t('Khata No.', 'کھاتہ نمبر')} ${pr.khataNo.trim()}', p.gold, const Color(0xFF0D1B4B)),
+                if (statusText.isNotEmpty) chip('● $statusText', Colors.white.withOpacity(0.12), statusColor),
+              ]),
             ]),
           ),
         ]),
-        const Divider(height: 24),
+        if (c.phone.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Row(children: [
+            action(Icons.call_outlined, Loc.t('Call', 'کال'), () => _call(c.phone)),
+            const SizedBox(width: 8),
+            action(Icons.chat_outlined, 'WhatsApp', () => sendOnWhatsApp(context, phone: c.phone, text: '')),
+            if (_plans.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              action(Icons.receipt_long_outlined, Loc.t('Khata', 'کھاتہ'), () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => InstCustomerLedgerScreen(customerName: c.name, khataNo: pr?.khataNo ?? '', plans: _plans)))),
+            ],
+          ]),
+        ],
+      ]),
+    );
+  }
+
+  /// Personal details: har cheez label ke saath, ek hi jagah (CNIC pehle bina label ke tha).
+  Widget _detailsCard(AppPalette p, Customer c) {
+    final pr = _p;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      decoration: instCard(p),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        instInfoLine(p, Loc.t('CNIC', 'شناختی کارڈ'), pr?.cnic ?? ''),
         instInfoLine(p, Loc.t('Phone', 'فون'), c.phone),
-        // Khata no. hamesha phone ke neeche (khali ho to "—" — Edit se likhein).
-        instInfoLine(p, Loc.t('Khata no.', 'کھاتہ نمبر'),
-            (pr?.khataNo.trim() ?? '').isEmpty ? '—' : pr!.khataNo.trim()),
+        instInfoLine(p, Loc.t('Khata no.', 'کھاتہ نمبر'), (pr?.khataNo.trim() ?? '').isEmpty ? '—' : pr!.khataNo.trim()),
         if (pr != null) ...[
           instInfoLine(p, Loc.t('Second phone', 'دوسرا فون'), pr.phone2),
           instInfoLine(p, Loc.t('Address', 'پتہ'), pr.address),
@@ -835,14 +972,16 @@ class _InstCustomerDetailScreenState extends State<InstCustomerDetailScreen> {
           instInfoLine(p, Loc.t('Monthly income', 'ماہانہ آمدنی'), pr.monthlyIncome > 0 ? instRs(pr.monthlyIncome) : ''),
           instInfoLine(p, Loc.t('Note', 'نوٹ'), pr.note),
         ] else
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: TextButton.icon(
-              onPressed: _edit,
-              icon: const Icon(Icons.badge_outlined),
-              label: Text(Loc.t('Add CNIC, address and work details', 'شناختی کارڈ، پتہ اور روزگار درج کریں')),
-            ),
+          TextButton.icon(
+            onPressed: _edit,
+            icon: const Icon(Icons.badge_outlined),
+            label: Text(Loc.t('Add CNIC, address and work details', 'شناختی کارڈ، پتہ اور روزگار درج کریں')),
           ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(Loc.t('Tap the photo to change it', 'تصویر بدلنے کے لیے تصویر پر دبائیں'),
+              style: TextStyle(color: p.textMuted, fontSize: 11)),
+        ),
       ]),
     );
   }

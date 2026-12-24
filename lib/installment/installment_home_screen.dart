@@ -640,6 +640,80 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
             () => _push(const InstPlansScreen())),
       ),
     ]);
+    // Executive Home (Dec 2026): aaj ki wasooli ka navy card + 3 bade asal kaam.
+    Widget heroChip(String label, String value, String sub, Color valueColor, VoidCallback onTap) => Expanded(
+          child: Material(
+            color: Colors.white.withOpacity(0.10),
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: valueColor, fontWeight: FontWeight.w800, fontSize: 16)),
+                  const SizedBox(height: 2),
+                  Text(label, style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 11.5)),
+                  Text(sub, style: const TextStyle(color: Color(0xFFC9CFE3), fontSize: 10.5)),
+                ]),
+              ),
+            ),
+          ),
+        );
+    final heroCard = Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: p.navy,
+        borderRadius: BorderRadius.circular(18),
+        border: Border(bottom: BorderSide(color: p.gold, width: 3)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(Loc.t('COLLECTED TODAY', 'آج کی وصولی'),
+            style: TextStyle(color: p.goldLight, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+        const SizedBox(height: 2),
+        Text(instRs(_col.collectedToday), style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        Row(children: [
+          heroChip(Loc.t('Due today', 'آج کی قسطیں'), instRs(_col.dueToday), Loc.t('${_col.dueTodayCount} customers', '${_col.dueTodayCount} کسٹمر'),
+              Colors.white, () => _push(const InstCollectionListScreen(initial: CollectWindow.today))),
+          const SizedBox(width: 8),
+          heroChip(Loc.t('Late', 'لیٹ'), instRs(_col.overdue), Loc.t('${_col.overdueCount} customers', '${_col.overdueCount} کسٹمر'),
+              const Color(0xFFFFC9C2), () => _push(const InstDefaultersScreen(minDays: 1))),
+        ]),
+      ]),
+    );
+    Widget bigAction(IconData icon, String label, Color bg, Color fg, VoidCallback onTap, {bool outline = false}) => Expanded(
+          child: Material(
+            color: bg,
+            borderRadius: BorderRadius.circular(16),
+            shape: outline ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border)) : null,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: onTap,
+              child: SizedBox(
+                height: 84,
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icon, color: fg, size: 26),
+                  const SizedBox(height: 6),
+                  Text(label, textAlign: TextAlign.center, maxLines: 2,
+                      style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                ]),
+              ),
+            ),
+          ),
+        );
+    final actionsRow = Row(children: [
+      bigAction(Icons.south, Loc.t('Receive Qist', 'قسط وصول'), p.gold, const Color(0xFF0D1B4B),
+          () => _push(const InstCollectionListScreen())),
+      const SizedBox(width: 10),
+      bigAction(Icons.add, Loc.t('New Installment', 'نئی قسط'), p.navy, Colors.white, () => _push(const NewInstallmentScreen())),
+      const SizedBox(width: 10),
+      bigAction(Icons.qr_code_scanner, Loc.t('Scan QR', 'QR اسکین'), p.cardWhite, p.navyInk, () async {
+        await scanPlanQrAndReceive(context);
+        if (mounted) await _load();
+      }, outline: true),
+    ]);
     return _updateBackGuard(Scaffold(
       backgroundColor: p.bg,
       body: Column(children: [
@@ -733,10 +807,12 @@ class _InstallmentHomeScreenState extends State<InstallmentHomeScreen> with Rout
                   ],
                 ]),
               ] else ...[
-                if (Session.isAdminOrManager) ...[moneyCard, const SizedBox(height: 12)],
+                heroCard,
+                const SizedBox(height: 12),
+                actionsRow,
+                const SizedBox(height: 4),
                 const InstHomeSearch(),
-                statsRow,
-                const SizedBox(height: 16),
+                if (Session.isAdminOrManager) ...[moneyCard, const SizedBox(height: 16)],
                 // Tablet (640+): PC jaisa chhota tile (icon bayen, naam dayen) — pehle lambe tile mein beech ki jagah
                 // khali rehti thi aur aadhe tiles neeche scroll mein chhup jate. Phone par wahi purana tile.
                 GridView.count(

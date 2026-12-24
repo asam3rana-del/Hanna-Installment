@@ -188,7 +188,7 @@ ThemeData _buildTheme(AppPalette p, bool dark) {
     scaffoldBackgroundColor: p.bg,
     canvasColor: p.cardWhite,
     dividerColor: p.border,
-    // Executive design: har Card, AppBar, ListTile aur button ek hi andaz mein (jamuni + sunehra).
+    // Executive design (Dec 2026): har Card, AppBar, ListTile aur button ek hi andaz mein (navy + sunehra).
     cardTheme: CardThemeData(
       color: p.cardWhite,
       surfaceTintColor: Colors.transparent,
@@ -201,7 +201,7 @@ ThemeData _buildTheme(AppPalette p, bool dark) {
       foregroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: Border(bottom: BorderSide(color: p.gold.withOpacity(0.85), width: 1.6)),
+      shape: Border(bottom: BorderSide(color: p.gold, width: 3)),
       titleTextStyle: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 0.2),
     ),
     listTileTheme: ListTileThemeData(iconColor: p.navyInk),

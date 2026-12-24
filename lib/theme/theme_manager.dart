@@ -38,36 +38,39 @@ class ThemeManager {
 
   static const _keyDarkMode = 'dark_mode';
 
-  // Khatabook-style ledger palette (Kotlin LIGHT).
+  // Executive palette (Dec 2026, user ne chuna): gehra navy + sunehra — raseed (PDF / WhatsApp) ke saath ek jaisa.
+  // Pehle purple "Khatabook" rang tha. Rangon ke NAAM wahi (navy / teal / gold...), sirf qeemat badli — saari screens
+  // khud naye rang le leti hain.
   static const light = AppPalette(
-    bg: Color(0xFFF5F3F8), cardWhite: Color(0xFFFFFFFF), navy: Color(0xFF24103F), teal: Color(0xFF0F9B8E),
-    red: Color(0xFFE5484D), textDark: Color(0xFF1A1426), textMuted: Color(0xFF7D7790), border: Color(0xFFE8E3EF),
-    amber: Color(0xFFFF8A00), fieldFill: Color(0xFFF4F1F8), headerSubtitleColor: Color(0xFFE3CF9E),
-    headerBadgeOverlay: Color(0x33FFFFFF), savedHighlightBg: Color(0xFFE9FBF9),
-    navyInk: Color(0xFF2E1450), navyLight: Color(0xFF3E1C66), tealDark: Color(0xFF0C8F8A), redDark: Color(0xFFC93B40),
-    blue: Color(0xFF3B82F6), orange: Color(0xFFF5A524), purple: Color(0xFF8B5CF6),
-    flatPurpleBg: Color(0xFFE7E9FB), flatPurpleFg: Color(0xFF2D3796),
-    flatCoralBg: Color(0xFFFDEAE3), flatCoralFg: Color(0xFFC1440E),
-    flatBlueBg: Color(0xFFE3ECFE), flatBlueFg: Color(0xFF1450C7),
+    bg: Color(0xFFF4F5F9), cardWhite: Color(0xFFFFFFFF), navy: Color(0xFF0D1B4B), teal: Color(0xFF0F8A6B),
+    red: Color(0xFFD64545), textDark: Color(0xFF1F2430), textMuted: Color(0xFF6B7186), border: Color(0xFFE3E6EE),
+    amber: Color(0xFFD97706), fieldFill: Color(0xFFF4F5F9), headerSubtitleColor: Color(0xFFF3E7C0),
+    headerBadgeOverlay: Color(0x26FFFFFF), savedHighlightBg: Color(0xFFECF7F3),
+    navyInk: Color(0xFF0D1B4B), navyLight: Color(0xFF16285F), tealDark: Color(0xFF0F6B53), redDark: Color(0xFFB42318),
+    blue: Color(0xFF2F6FDB), orange: Color(0xFFE08A00), purple: Color(0xFF6D5BD0),
+    flatPurpleBg: Color(0xFFE8EBF7), flatPurpleFg: Color(0xFF0D1B4B),
+    flatCoralBg: Color(0xFFFDF0EE), flatCoralFg: Color(0xFFB42318),
+    flatBlueBg: Color(0xFFE6EEFC), flatBlueFg: Color(0xFF1D4FB0),
     flatPinkBg: Color(0xFFFBEAF0), flatPinkFg: Color(0xFF993556),
-    flatTealBg: Color(0xFFDFF6EC), flatTealFg: Color(0xFF0A8A4E),
-    flatAmberBg: Color(0xFFFFEFD9), flatAmberFg: Color(0xFFB85C00),
+    flatTealBg: Color(0xFFECF7F3), flatTealFg: Color(0xFF0F6B53),
+    flatAmberBg: Color(0xFFFBF3DC), flatAmberFg: Color(0xFF8A5A00),
+    gold: Color(0xFFC9A227), goldLight: Color(0xFFF3E7C0),
   );
 
   static const dark = AppPalette(
-    bg: Color(0xFF0F0A18), cardWhite: Color(0xFF1B1428), navy: Color(0xFF1E0D36), teal: Color(0xFF14B8A6),
-    red: Color(0xFFF0666B), textDark: Color(0xFFF0ECF7), textMuted: Color(0xFF9A93AE), border: Color(0xFF2E2540),
-    amber: Color(0xFFFF9E33), fieldFill: Color(0xFF1D1629), headerSubtitleColor: Color(0xFFE3CF9E),
-    headerBadgeOverlay: Color(0x33FFFFFF), savedHighlightBg: Color(0xFF12332F),
-    navyInk: Color(0xFFD8C7F0), navyLight: Color(0xFF3A1A60), tealDark: Color(0xFF0F9F94), redDark: Color(0xFFD9575C),
+    bg: Color(0xFF0A0F1F), cardWhite: Color(0xFF141B31), navy: Color(0xFF0D1B4B), teal: Color(0xFF2BB894),
+    red: Color(0xFFF0666B), textDark: Color(0xFFEEF0F7), textMuted: Color(0xFF9AA2BA), border: Color(0xFF263052),
+    amber: Color(0xFFFF9E33), fieldFill: Color(0xFF111830), headerSubtitleColor: Color(0xFFF3E7C0),
+    headerBadgeOverlay: Color(0x26FFFFFF), savedHighlightBg: Color(0xFF12332B),
+    navyInk: Color(0xFFC9D3F2), navyLight: Color(0xFF1C2A5C), tealDark: Color(0xFF1F9E7E), redDark: Color(0xFFD9575C),
     blue: Color(0xFF60A5FA), orange: Color(0xFFFFB44D), purple: Color(0xFFA78BFA),
-    flatPurpleBg: Color(0xFF2C2F7A), flatPurpleFg: Color(0xFFC7CBF6),
-    flatCoralBg: Color(0xFF6E2E10), flatCoralFg: Color(0xFFF6C4A9),
+    flatPurpleBg: Color(0xFF1E2A55), flatPurpleFg: Color(0xFFC9D3F2),
+    flatCoralBg: Color(0xFF5A1E1A), flatCoralFg: Color(0xFFF6C4BD),
     flatBlueBg: Color(0xFF0E3A78), flatBlueFg: Color(0xFFBAD3F8),
     flatPinkBg: Color(0xFF72243E), flatPinkFg: Color(0xFFF4C0D1),
-    flatTealBg: Color(0xFF0A4A34), flatTealFg: Color(0xFF8FE7C0),
+    flatTealBg: Color(0xFF0A4A3A), flatTealFg: Color(0xFF8FE7C9),
     flatAmberBg: Color(0xFF5C3A05), flatAmberFg: Color(0xFFFFC26A),
-    gold: Color(0xFFD9B565), goldLight: Color(0xFFF1DFA8),
+    gold: Color(0xFFD9B565), goldLight: Color(0xFFF3E7C0),
   );
 
   /// MaterialApp is par listen karta hai — toggle par poori app dobara banti hai.
