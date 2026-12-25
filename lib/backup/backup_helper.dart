@@ -133,19 +133,56 @@ class BackupHelper {
       lastError = DemoMode.backupBlockedMessage;
       return null;
     }
+    lastWasBusy = false;
     if (_busy) {
       lastError = 'Doosra backup / restore chal raha hai';
+      lastWasBusy = true;
       return null;
     }
     _busy = true;
+    File? lock;
     try {
+      // App (foreground) aur WorkManager (background isolate) ek hi minute mein backup shuru kar sakte the —
+      // `_busy` sirf apne isolate ka hai, is liye dono ek hi naam ki temp file par chalte aur ek doosre ki file
+      // mita dete ("snapshot_tmp ... No such file"). Ab folder mein lock file (dono isolates ke beech).
+      lock = await _takeFolderLock();
+      if (lock == null) {
+        lastError = 'Doosra backup / restore chal raha hai';
+        lastWasBusy = true;
+        return null;
+      }
       return await _backupNowUnlocked(withPhotos: withPhotos);
     } catch (e) {
       lastError = e.toString();
       return null;
     } finally {
+      if (lock != null) await _deleteQuietly(lock);
       _busy = false;
     }
+  }
+
+  /// true => pichla [backupNow] sirf is liye ruka ke doosra backup chal raha tha (ghalti nahi).
+  static bool lastWasBusy = false;
+
+  /// Backup folder ka lock (isolates ke beech): file `create(exclusive: true)` — maujood ho to null.
+  /// 15 min se purana lock (app beech mein band / crash) hata kar dobara.
+  static Future<File?> _takeFolderLock() async {
+    final f = File(p.join((await backupFolder()).path, '.backup.lock'));
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await f.create(exclusive: true);
+        return f;
+      } on FileSystemException {
+        try {
+          final age = DateTime.now().difference(await f.lastModified());
+          if (age < const Duration(minutes: 15)) return null;
+          await f.delete();
+        } catch (_) {
+          return null;
+        }
+      }
+    }
+    return null;
   }
 
   static Future<File?> _backupNowUnlocked({bool withPhotos = false}) async {
@@ -164,8 +201,10 @@ class BackupHelper {
     final password = await BackupPasswordStore.getOrCreate();
     final dest = File(p.join((await backupFolder()).path, fileName));
 
-    final snapshot = File('${dest.path}.snapshot_tmp');
-    final verifyTmp = File('${dest.path}.verify_tmp');
+    // Temp naam har dafa alag (pid + waqt) — kisi aur backup ki temp file se kabhi na takraye.
+    final tag2 = '$pid-${DateTime.now().microsecondsSinceEpoch}';
+    final snapshot = File('${dest.path}.$tag2.snapshot_tmp');
+    final verifyTmp = File('${dest.path}.$tag2.verify_tmp');
     try {
       // 1) Consistent snapshot (VACUUM INTO) — chalti writes ke beech adhoori copy nahi banti.
       await _makeSnapshot(dbFile, snapshot);
@@ -409,7 +448,19 @@ class BackupHelper {
     }
     _busy = true;
     Directory? zipTemp;
+    File? lock;
+    var heldSync = false;
     try {
+      // Background backup isi waqt chal raha ho to restore na karo (isolates ke beech lock).
+      lock = await _takeFolderLock();
+      if (lock == null) {
+        lastError = 'Doosra backup / restore chal raha hai — thori der baad dobara karein';
+        return false;
+      }
+      // Cloud sync: chalti sync khatam hone do aur restore tak nayi na chale (warna wo restore ke baad apna
+      // checkpoint likh kar "dobara poori pull" mita deti — devices mukhtalif reh jate).
+      await SyncRepository.holdForRestore();
+      heldSync = true;
       var source = backupFile;
       // Kotlin jaisa "IMPORT BACKUP FILE": .zip bhi chalta hai — andar ki backup file nikal kar wahi restore flow.
       if (await _isZip(backupFile)) {
@@ -426,6 +477,8 @@ class BackupHelper {
       lastError = e is BackupCryptoException ? e.message : e.toString();
       return false;
     } finally {
+      if (heldSync) SyncRepository.releaseAfterRestore();
+      if (lock != null) await _deleteQuietly(lock);
       _busy = false;
       if (zipTemp != null) {
         try {

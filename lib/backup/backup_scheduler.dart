@@ -69,7 +69,9 @@ class BackupScheduler with WidgetsBindingObserver {
 
       // Dono ek saath due hon (jaise sham ko pehli baar app khula) to ek hi backup, dono stamp.
       final file = await BackupHelper.backupNow();
-      if (file == null) return; // fail / DB nahi — agli check par dobara koshish
+      // null: doosra backup (app / background) isi waqt bana raha hai (wo stamp likh dega), ya fail / DB nahi —
+      // agli check par dobara koshish.
+      if (file == null) return;
       if (noonDue) await prefs.setString(_keyLastNoon, today);
       if (nightDue) await prefs.setString(_keyLastNight, today);
     } catch (_) {
