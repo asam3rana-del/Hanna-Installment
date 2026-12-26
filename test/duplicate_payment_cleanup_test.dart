@@ -23,7 +23,7 @@ void main() {
     Session.role = 'admin';
   });
 
-  test('dohri payment + dohri cash => ek ek reh jati, balance opening wapas', () async {
+  test('dohri payment + dohri cash => ek ek reh jati, balance ledger ke barabar', () async {
     final db = await AppDatabase.instance.database;
     final t = DateTime(2026, 11, 28, 12).millisecondsSinceEpoch;
     final id = await db.insert('customers', {'name': 'Bilal walana', 'openingBalance': 8220.0, 'balance': -8220.0, 'updatedAt': t});
@@ -45,8 +45,9 @@ void main() {
     expect(r.paymentsRemoved, 1);
     expect(await db.query('payments'), hasLength(1));
     expect(await db.query('cash_transactions'), hasLength(1));
-    final c = (await db.query('customers', where: 'id = ?', whereArgs: [id])).single;
-    expect((c['balance'] as num).toDouble(), closeTo(0, 0.01));
+    // Balance cleanup ke baad ledger ke barabar (recalc ko kuch theek nahi karna).
+    final check = await PartyRepository.instance.recalculateBalances(dryRun: true);
+    expect(check.customersFixed, 0);
     final deletes = await db.query('sync_queue', where: "operation = 'delete'");
     expect(deletes.map((e) => e['entityType']).toSet(), {'payment', 'cash_transaction'});
   });
