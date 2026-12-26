@@ -124,6 +124,33 @@ void main() {
   setUp(() async => db = await _memDb());
   tearDown(() => db.close());
 
+  test('DOUBLE PAYMENT (Hanna POS Dec 25): bina serverId wali wahi payment / cash entry apnai jati, dohri nahi', () async {
+    const now = 4000;
+    await db.insert('payments', {
+      'reference': 'manual-customer-7-A-1', 'partyType': 'customer', 'partyId': 1, 'amount': 8220.0,
+      'method': 'cash', 'note': '', 'billReference': '', 'createdAt': now, 'dirty': 0,
+    });
+    await db.insert('cash_transactions', {
+      'type': 'in', 'method': 'cash', 'amount': 8220.0, 'reason': 'Payment', 'reference': 'manual-customer-7-A-1',
+      'createdAt': now, 'updatedAt': now, 'dirty': 0,
+    });
+    await _apply(db, PullResult(payments: [
+      {'serverId': 'payment:A-9', 'reference': 'manual-customer-7-A-1', 'partyType': 'customer', 'partyId': 1,
+        'amount': 8220.0, 'method': 'cash', 'createdAt': now, 'updatedAt': now},
+      // Alag payment (doosra reference) => naya row.
+      {'serverId': 'payment:A-10', 'reference': 'manual-customer-7-A-2', 'partyType': 'customer', 'partyId': 1,
+        'amount': 8220.0, 'method': 'cash', 'createdAt': now + 1, 'updatedAt': now + 1},
+    ], cashTransactions: [
+      {'serverId': 'cash_transaction:A-3', 'type': 'in', 'method': 'cash', 'amount': 8220.0, 'reason': 'Payment',
+        'reference': 'manual-customer-7-A-1', 'createdAt': now, 'updatedAt': now},
+    ]));
+    final pays = await db.query('payments', orderBy: 'id');
+    expect(pays.map((r) => r['serverId']), ['payment:A-9', 'payment:A-10']);
+    final cash = await db.query('cash_transactions');
+    expect(cash, hasLength(1));
+    expect(cash.single['serverId'], 'cash_transaction:A-3');
+  });
+
   group('sales', () {
     test('naya sale + items; customerServerId se local customer; dirty=0', () async {
       await db.insert('customers', {'name': 'Ali', 'serverId': 'c1'});
@@ -321,6 +348,14 @@ void main() {
       expect(rows['p3']!['partyId'], isNull); // serverId diya par party nahi mili => galat party nahi
       await _apply(db, PullResult(payments: [{'serverId': 'p1', '_deleted': true}]));
       expect((await db.query('payments')).length, 2);
+    });
+
+    test('payment: doosre device ka delete + is device ka pending edit => local copy rehti (Hanna POS jaisa)', () async {
+      await db.insert('payments', {'reference': 'S9', 'partyType': 'customer', 'amount': 700.0, 'method': 'cash',
+        'note': '', 'billReference': '', 'createdAt': 1, 'serverId': 'p9'});
+      await _queue(db, 'payment', 'p9', 'upsert');
+      await _apply(db, PullResult(payments: [{'serverId': 'p9', '_deleted': true}]));
+      expect(await db.query('payments', where: "serverId = 'p9'"), hasLength(1));
     });
 
     test('pending local edit/delete: payment, expense, cash pull se overwrite / dobara zinda nahi', () async {

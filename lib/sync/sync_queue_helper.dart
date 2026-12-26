@@ -1050,6 +1050,11 @@ class SyncQueueHelper {
     await enqueueDelete(ex, 'payment', paymentEntityId(payment));
   }
 
+  static Future<void> deleteCashTransactionRow(DatabaseExecutor ex, Map<String, Object?> t) async {
+    await ex.delete('cash_transactions', where: 'id = ?', whereArgs: [t['id']]);
+    await enqueueDelete(ex, 'cash_transaction', cashTransactionEntityId(t));
+  }
+
   static Future<void> deleteCashTransactionsByReference(DatabaseExecutor ex, String reference) async {
     final rows = await ex.query('cash_transactions', where: 'reference = ?', whereArgs: [reference]);
     if (rows.isEmpty) return;

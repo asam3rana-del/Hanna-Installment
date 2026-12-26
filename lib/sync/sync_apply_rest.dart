@@ -339,12 +339,33 @@ Future<void> applyExpenses(DatabaseExecutor db, List<SyncDoc> rows, {required in
 
 // ----------------------------------------------------------------- payments
 
+/// Bina serverId wala local row jo [where] se mile (sab se purana) — pull mein aaye doc ka "wahi" row.
+Future<Map<String, Object?>?> _unclaimed(DatabaseExecutor db, String table, String where, List<Object?> args) async {
+  final rows = await db.query(table, where: "(serverId IS NULL OR serverId = '') AND $where", whereArgs: args, orderBy: 'id ASC', limit: 1);
+  return rows.isEmpty ? null : rows.first;
+}
+
 Future<void> applyPayments(DatabaseExecutor db, List<SyncDoc> rows, {required int Function() nowMs}) async {
   final q = SyncQueueDao(db);
   for (final row in rows) {
     final serverId = _s(row['serverId']);
     if (serverId == null) continue;
     if (row['_deleted'] == true) {
+      // Hanna POS jaisa: is device ka edit abhi upload nahi hua aur doosre device se delete aa gaya => chupke se
+      // mat mitao (raqam ka hisaab gum hota) — local copy rakho, conflict audit likho; dukandar khud dekh le.
+      if (await q.pendingCountForEntity('payment', serverId) > 0) {
+        final local = await _findBy(db, 'payments', 'serverId', serverId);
+        if (local != null) {
+          await _conflict(
+            db,
+            'payment:$serverId',
+            'A delete for this payment (${_s(local['reference']) ?? ''}, Rs ${_f2(_dbl(local['amount']))}) arrived from '
+            'another device while your unsynced edit was still pending — kept your local copy. Check it and delete '
+            'it yourself if the delete was correct.',
+          );
+        }
+        continue;
+      }
       await db.delete('payments', where: 'serverId = ?', whereArgs: [serverId]);
       continue;
     }
@@ -386,9 +407,14 @@ Future<void> applyPayments(DatabaseExecutor db, List<SyncDoc> rows, {required in
       'updatedAt': _i(row['updatedAt']) ?? createdAt,
       'dirty': 0,
     };
-    final existing = await _findBy(db, 'payments', 'serverId', serverId);
+    var existing = await _findBy(db, 'payments', 'serverId', serverId);
+    // Dec 25 DOUBLE PAYMENT FIX: is device par wahi payment pehle se hai magar bina serverId (purana / Kotlin se
+    // aaya / restore wala data) => naya row NAHI, usi ko ye serverId do (stock_movements jaisa). Pehle naya row
+    // banta, phir ye device apni copy bhi alag naam se push karta => dono devices par payment do baar.
+    existing ??= await _unclaimed(db, 'payments', 'reference = ? AND partyType = ? AND amount = ?',
+        [reference, partyType, values['amount']]);
     if (existing != null) {
-      await db.update('payments', values, where: 'id = ?', whereArgs: [existing['id']]);
+      await db.update('payments', {...values, 'serverId': serverId}, where: 'id = ?', whereArgs: [existing['id']]);
     } else {
       await db.insert('payments', {...values, 'serverId': serverId});
     }
@@ -425,9 +451,12 @@ Future<void> applyCashTransactions(DatabaseExecutor db, List<SyncDoc> rows,
       'updatedAt': _i(row['updatedAt']) ?? createdAt,
       'dirty': 0,
     };
-    final existing = await _findBy(db, 'cash_transactions', 'serverId', serverId);
+    var existing = await _findBy(db, 'cash_transactions', 'serverId', serverId);
+    // Payment jaisa: bina serverId wali wahi entry (reference + type + raqam + waqt) => usi ko apnao, dohri nahi.
+    existing ??= await _unclaimed(db, 'cash_transactions', 'reference = ? AND type = ? AND amount = ? AND createdAt = ?',
+        [values['reference'], type, values['amount'], createdAt]);
     if (existing != null) {
-      await db.update('cash_transactions', values, where: 'id = ?', whereArgs: [existing['id']]);
+      await db.update('cash_transactions', {...values, 'serverId': serverId}, where: 'id = ?', whereArgs: [existing['id']]);
     } else {
       await db.insert('cash_transactions', {...values, 'serverId': serverId});
     }
